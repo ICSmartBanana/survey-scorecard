@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
-import { can } from "@/lib/rbac";
+import { manageableConnectors, connectorPagePath } from "@/lib/connectors/access";
 import { pkce, type ConnectorConfig } from "@/lib/connectors/auth";
 import { assertPublicUrl } from "@/lib/connectors/ssrf";
 
@@ -10,10 +10,12 @@ const redirectUri = () => `${(process.env.APP_URL ?? "http://localhost:3000").re
 /** Starts the OAuth2 authorization-code (+PKCE) handshake with an external system. */
 export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string }> }) {
   const u = await currentUser();
-  if (!u || !can(u.role, "integrations.manage")) return NextResponse.redirect(new URL("/login", req.url));
-  const c = await db.connector.findFirst({ where: { id: (await ctx.params).id, orgId: u.orgId } });
+  const scope = u && manageableConnectors(u);
+  if (!u || !scope) return NextResponse.redirect(new URL("/login", req.url));
+  const id = (await ctx.params).id;
+  const c = await db.connector.findFirst({ where: { ...scope, id } });
   const cfg = (c?.config ?? {}) as ConnectorConfig;
-  if (!c || !cfg.authorizeUrl || !cfg.clientId) return NextResponse.redirect(new URL(`/connectors/${c?.id ?? ""}?error=Missing authorize URL or client ID`, req.url));
+  if (!c || !cfg.authorizeUrl || !cfg.clientId) return NextResponse.redirect(new URL(`${connectorPagePath(u, c?.id ?? "")}?error=Missing authorize URL or client ID`, req.url));
   const url = await assertPublicUrl(cfg.authorizeUrl);
   const p = pkce();
   url.searchParams.set("response_type", "code");

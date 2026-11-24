@@ -10,7 +10,7 @@ export interface AttachmentView {
   documentType?: string | null; extraction?: { fields?: Record<string, { value: unknown; confidence: number; evidence: string | null }> } | null;
   checks?: { code: string; level: "pass" | "warn" | "fail"; message: string }[] | null; error?: string | null;
 }
-type Meta = Record<string, { source: string; filename?: string; confidence?: number; evidence?: string | null }>;
+type Meta = Record<string, { source: string; filename?: string; confidence?: number; evidence?: string | null; connector?: string; connectorName?: string; owner?: "org" | "vendor" }>;
 
 export function SurveyForm(p: {
   mode: "preview" | "live"; token?: string; definition: TemplateDefinition;
@@ -19,6 +19,8 @@ export function SurveyForm(p: {
   orgName?: string; seed?: string;
   /** Organization.settings.defaultLanguage; otherwise the browser language is used when the survey offers it. */
   defaultLanguage?: string | null;
+  /** Names of the respondent's own active connected systems; shows "Fill from my connected systems". */
+  vendorSystems?: string[];
 }) {
   const langs = availableLanguages(p.definition);
   const [lang, setLang] = useState(() => pickLanguage(p.definition, { orgDefault: p.defaultLanguage }));
@@ -115,6 +117,40 @@ export function SurveyForm(p: {
     }
   };
 
+  // Supplier's own connected systems: run the vendor-scoped sync, then merge values the vendor hasn't typed.
+  const [syncing, setSyncing] = useState(false);
+  const [syncMsg, setSyncMsg] = useState<{ ok: boolean; text: string; problems?: string[] } | null>(null);
+  const fillFromSystems = async () => {
+    if (!live) return;
+    setSyncing(true); setSyncMsg(null);
+    try {
+      if (timer.current) clearTimeout(timer.current);
+      await flush();
+      const r = await fetch(`/api/s/${p.token}/sync`, { method: "POST" });
+      const body = await r.json();
+      if (!r.ok) { setSyncMsg({ ok: false, text: body.error ?? "Couldn't reach your systems." }); return; }
+      const s = body as { filled: number; found: number; problems: string[]; answers: Record<string, unknown>; meta: Meta };
+      const take = (k: string, m: Meta[string]) => m.source === "connector" && !dirty.current.has(k);
+      setAnswers((cur) => {
+        const next = { ...cur };
+        for (const [k, m] of Object.entries(s.meta)) if (take(k, m) && !(meta[k]?.source === "vendor" && !isEmptyAnswer(cur[k]))) next[k] = s.answers[k];
+        return next;
+      });
+      setMeta((cur) => {
+        const next = { ...cur };
+        for (const [k, m] of Object.entries(s.meta)) if (take(k, m) && cur[k]?.source !== "vendor") next[k] = m;
+        return next;
+      });
+      setSyncMsg({
+        ok: s.problems.length === 0 || s.found > 0,
+        text: s.filled ? `Filled ${s.filled} answer${s.filled === 1 ? "" : "s"} from ${p.vendorSystems?.join(", ")}. Check them — you can still change anything.` : s.found ? "Your systems returned the same values that are already filled in." : "Nothing new to fill from your systems (answers you typed yourself are never overwritten).",
+        problems: s.problems,
+      });
+    } catch {
+      setSyncMsg({ ok: false, text: "Couldn't reach your systems — try again." });
+    } finally { setSyncing(false); }
+  };
+
   const removeAtt = async (id: string) => {
     if (!live) return;
     const r = await fetch(`/api/s/${p.token}/upload?id=${id}`, { method: "DELETE" });
@@ -167,6 +203,17 @@ export function SurveyForm(p: {
         </section>
       )}
 
+      {!!p.vendorSystems?.length && !ro && (
+        <section className="card flex flex-wrap items-center justify-between gap-3 border-sky-200 bg-sky/30 p-4">
+          <div className="text-sm">
+            <div className="font-semibold">Fill from your connected systems</div>
+            <div className="text-stone-600">Pull your figures from {p.vendorSystems.join(", ")}. Values you typed yourself are kept.</div>
+            {syncMsg && <div className={`mt-1 text-xs ${syncMsg.ok ? "text-emerald-700" : "text-red-700"}`}>{syncMsg.text}{syncMsg.problems?.map((x, i) => <div key={i} className="text-stone-500">{x}</div>)}</div>}
+          </div>
+          <button type="button" className="btn-primary" disabled={syncing} onClick={fillFromSystems}>{syncing ? "Fetching…" : "⇄ Fill from my connected systems"}</button>
+        </section>
+      )}
+
       {(() => {
         const visibleSections = def.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers)));
         const paged = !!settings.paged && visibleSections.length > 1;
@@ -207,6 +254,9 @@ export function SurveyForm(p: {
                         )}
                         {meta[q.key]?.source === "ai" && (
                           <p className="mt-1 text-xs text-brand-700">✦ Pre-filled from {meta[q.key].filename ?? "your document"}{meta[q.key].confidence !== undefined && ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}% confidence`}{meta[q.key].evidence && <span className="text-stone-500"> · “{meta[q.key].evidence}”</span>}</p>
+                        )}
+                        {meta[q.key]?.source === "connector" && q.answeredBy !== "org" && !isEmptyAnswer(answers[q.key]) && (
+                          <p className="mt-1 text-xs text-sky-800">⇄ Filled from {meta[q.key].owner === "vendor" ? (meta[q.key].connectorName ?? meta[q.key].connector?.split(" · ")[0] ?? "your connected systems") : `${p.orgName ?? "the requesting company"}'s systems`}{!ro && " · you can edit this"}{meta[q.key].owner === "vendor" && meta[q.key].evidence && <span className="text-stone-500"> · {meta[q.key].evidence}</span>}</p>
                         )}
                         {errors[q.key] && <p className="mt-1 text-xs text-red-700">{errors[q.key]}</p>}
                       </div>

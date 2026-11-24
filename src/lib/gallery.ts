@@ -28,7 +28,10 @@ export const SUPPLIER_QUALITY: TemplateDefinition = {
     },
     {
       id: "supplier", title: "Your view (supplier)",
+      description: "Your own figures for the period — type them in or fill them from your connected systems (e.g. your ERP). We cross-check them against ours.",
       questions: [
+        { key: "supplier_on_time_delivery", label: "Your on-time delivery %", type: "number", unit: "%", field: "on_time_delivery_pct", min: 0, max: 100, help: "Share of order lines delivered on or before the confirmed date, per your records." },
+        { key: "supplier_parts_delivered", label: "Parts you delivered", type: "number", field: "parts_delivered", min: 0, help: "Total parts shipped to us in the period, per your records." },
         { key: "root_causes", label: "Main root causes for rejected parts", type: "checkbox", allowOther: true, options: [{ value: "material", label: "Material" }, { value: "process", label: "Process / machine" }, { value: "handling", label: "Handling / packaging" }, { value: "spec", label: "Unclear specification" }] },
         { key: "corrective_plan", label: "Corrective action plan for {{root_causes}}", type: "textarea", showIf: "count(root_causes) > 0" },
         { key: "capacity_next_q", label: "Capacity you can commit next quarter", type: "slider", min: 0, max: 150, step: 5, unit: "%" },

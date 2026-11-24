@@ -20,7 +20,7 @@ import { getPath, interpolateDeep, interpolate, type SyncContext } from "../conn
 import { audit } from "../audit";
 
 const MODEL = "claude-opus-5-5";
-type Value = { question_key: string; value: string | number | boolean | null; unit: string | null; confidence: number; source: string; evidence: string };
+type Value = { question_key: string; value: string | number | boolean | null; unit: string | null; confidence: number; source: string; evidence: string; connectorName?: string; owner?: "org" | "vendor" };
 type LogEntry = { at: string; connector?: string; action: string; detail?: string; ok: boolean };
 
 function coerce(q: Question, v: unknown, unit?: string | null): unknown {
@@ -38,70 +38,102 @@ function coerce(q: Question, v: unknown, unit?: string | null): unknown {
   return typeof v === "object" ? JSON.stringify(v) : String(v);
 }
 
-export async function runDataSync(submissionId: string, opts: { actorId?: string | null; includeVendorQuestions?: boolean } = {}) {
+const isEmpty = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
+const FILLABLE = (q: Question) => !["file", "computed", "matrix", "ranking"].includes(q.type);
+
+/**
+ * Who may fill what:
+ *  - Organization connectors (vendorId null) fill org-answered questions; empty vendor-answered questions
+ *    only when a reviewer explicitly asks (includeVendorQuestions).
+ *  - Vendor-owned connectors only ever fill VENDOR-answered questions of THEIR vendor's submissions — never
+ *    org-answered ones (those must come from the organization's own systems so they can be cross-checked).
+ *  - scope "vendor": a run started by the supplier, limited to the supplier's own connectors.
+ *  - Values a vendor typed and reviewer corrections are never overwritten.
+ */
+export type SyncScope = "org" | "vendor";
+type MetaEntry = { source?: string };
+
+export function planTargets(def: TemplateDefinition, answers: Record<string, unknown>, meta: Record<string, MetaEntry | undefined>, opts: { scope?: SyncScope; includeVendorQuestions?: boolean }) {
+  const scope = opts.scope ?? "org";
+  const qs = allQuestions(def).filter((q) => FILLABLE(q) && meta[q.key]?.source !== "reviewer");
+  const vendorTyped = (q: Question) => meta[q.key]?.source === "vendor" && !isEmpty(answers[q.key]);
+  const vendorQs = qs.filter((q) => q.answeredBy !== "org" && !vendorTyped(q));
+  if (scope === "vendor") return { org: [] as Question[], vendor: vendorQs };
+  const emptyVendorQs = opts.includeVendorQuestions ? vendorQs.filter((q) => isEmpty(answers[q.key])) : [];
+  return { org: [...qs.filter((q) => q.answeredBy === "org"), ...emptyVendorQs], vendor: emptyVendorQs };
+}
+
+export async function runDataSync(submissionId: string, opts: { actorId?: string | null; includeVendorQuestions?: boolean; scope?: SyncScope } = {}) {
+  const scope = opts.scope ?? "org";
   const sub = await db.submission.findUniqueOrThrow({ where: { id: submissionId }, include: { vendor: true, org: true, campaign: { include: { templateVersion: true } } } });
   const def = sub.campaign.templateVersion.definition as unknown as TemplateDefinition;
   const answers = { ...(sub.answers as Record<string, unknown>) };
-  const meta = { ...(sub.answerMeta as Record<string, { source?: string }>) };
-  const targets = allQuestions(def).filter((q) =>
-    !["file", "computed", "matrix", "ranking"].includes(q.type) &&
-    meta[q.key]?.source !== "reviewer" &&
-    (q.answeredBy === "org" || (opts.includeVendorQuestions && (answers[q.key] === undefined || answers[q.key] === null || answers[q.key] === ""))));
-  const connectors = await db.connector.findMany({ where: { orgId: sub.orgId, status: "ACTIVE", OR: [{ vendorId: null }, ...(sub.vendorId ? [{ vendorId: sub.vendorId }] : [])] }, include: { endpoints: true } });
+  const meta = { ...(sub.answerMeta as Record<string, MetaEntry>) };
+  const plan = planTargets(def, answers, meta, { scope, includeVendorQuestions: opts.includeVendorQuestions });
+  const targets = [...new Map([...plan.org, ...plan.vendor].map((q) => [q.key, q])).values()];
+  const ownerFilter = [
+    ...(scope === "org" ? [{ vendorId: null }] : []),
+    ...(sub.vendorId && plan.vendor.length ? [{ vendorId: sub.vendorId }] : []),
+  ];
+  const connectors = !ownerFilter.length ? [] : await db.connector.findMany({ where: { orgId: sub.orgId, status: "ACTIVE", OR: ownerFilter }, include: { endpoints: true } });
   const run = await db.syncRun.create({ data: { orgId: sub.orgId, submissionId: sub.id, mode: "mixed", log: [], values: [] } });
   const log: LogEntry[] = [];
   const L = (e: Omit<LogEntry, "at">) => log.push({ at: new Date().toISOString(), ...e });
   const found = new Map<string, Value>();
-  const byField = (field: string) => targets.find((q) => (q.field ?? q.key) === field || q.key === field);
+  const targetsFor = (c: { vendorId: string | null }) => (c.vendorId ? plan.vendor : plan.org);
+  const byField = (ts: Question[], field: string) => ts.find((q) => (q.field ?? q.key) === field || q.key === field);
+  const put = (c: { name: string; vendorId: string | null }, v: Value) => found.set(v.question_key, { ...v, connectorName: c.name, owner: c.vendorId ? "vendor" : "org" });
 
-  if (!sub.vendor) { await db.syncRun.update({ where: { id: run.id }, data: { status: "DONE", finishedAt: new Date(), log: [{ at: new Date().toISOString(), action: "skipped", detail: "Public responses have no vendor to look up", ok: true }] } }); return { values: [], log: [] }; }
+  if (!sub.vendor) { await db.syncRun.update({ where: { id: run.id }, data: { status: "DONE", finishedAt: new Date(), log: [{ at: new Date().toISOString(), action: "skipped", detail: "Public responses have no vendor to look up", ok: true }] } }); return { values: [], log: [], filled: 0 }; }
   const ctx: SyncContext = {
     vendor: { name: sub.vendor.name, code: sub.vendor.code ?? "", id: sub.vendor.id },
     period: { key: sub.periodKey, start: sub.periodStart.toISOString().slice(0, 10), end: sub.periodEnd.toISOString().slice(0, 10) },
     org: { name: sub.org.name },
   };
-  if (!targets.length) L({ action: "nothing to fill", detail: "No questions are marked “answered by our systems”.", ok: true });
-  if (!connectors.length) L({ action: "no connectors", detail: "Connect a system under Connected systems.", ok: false });
+  if (!targets.length) L({ action: "nothing to fill", detail: scope === "vendor" ? "No supplier questions are left for your systems to fill." : "No questions are marked “answered by our systems”.", ok: true });
+  else if (!connectors.length) L({ action: "no connectors", detail: scope === "vendor" ? "Connect your systems in the supplier portal under Connected systems." : "Connect a system under Connected systems.", ok: false });
 
   // 1) Deterministic mappings
   for (const c of connectors) {
     const cfg = (c.config ?? {}) as ConnectorConfig;
+    const ts = targetsFor(c);
+    if (!ts.length) continue;
     try {
       if (c.kind === "REST") {
         for (const ep of c.endpoints) {
           const maps = (ep.mappings as { path: string; field: string; unit?: string }[]) ?? [];
-          if (!maps.some((m) => byField(m.field))) continue;
+          if (!maps.some((m) => byField(ts, m.field))) continue;
           const r = await restCall(c, { method: ep.method, path: ep.path }, ctx);
           L({ connector: c.name, action: `${ep.method} ${r.url}`, detail: `HTTP ${r.status}`, ok: r.ok });
           if (!r.ok) continue;
           for (const m of maps) {
-            const q = byField(m.field);
+            const q = byField(ts, m.field);
             if (!q || found.has(q.key)) continue;
             const v = coerce(q, getPath(r.data, m.path), m.unit);
-            if (v !== null) found.set(q.key, { question_key: q.key, value: v as Value["value"], unit: q.unit ?? null, confidence: 0.99, source: `${c.name} · ${ep.name}`, evidence: `${m.path} = ${JSON.stringify(getPath(r.data, m.path))}` });
+            if (v !== null) put(c, { question_key: q.key, value: v as Value["value"], unit: q.unit ?? null, confidence: 0.99, source: `${c.name} · ${ep.name}`, evidence: `${m.path} = ${JSON.stringify(getPath(r.data, m.path))}` });
           }
         }
-      } else if (c.kind === "MCP" && cfg.mappings?.some((m) => m.tool && byField(m.field))) {
+      } else if (c.kind === "MCP" && cfg.mappings?.some((m) => m.tool && byField(ts, m.field))) {
         const mcp = await new McpClient(c).init();
         const cache = new Map<string, unknown>();
         for (const m of cfg.mappings) {
-          const q = byField(m.field);
+          const q = byField(ts, m.field);
           if (!q || !m.tool || found.has(q.key)) continue;
           const args = interpolateDeep(m.args ?? {}, ctx);
           const k = m.tool + JSON.stringify(args);
           if (!cache.has(k)) { cache.set(k, await mcp.callTool(m.tool, args)); L({ connector: c.name, action: `MCP tool ${m.tool}`, detail: JSON.stringify(args), ok: true }); }
           const v = coerce(q, getPath(cache.get(k), m.path ?? "$"), m.unit);
-          if (v !== null) found.set(q.key, { question_key: q.key, value: v as Value["value"], unit: q.unit ?? null, confidence: 0.98, source: `${c.name} · ${m.tool}`, evidence: `${m.path} = ${JSON.stringify(getPath(cache.get(k), m.path ?? "$"))}` });
+          if (v !== null) put(c, { question_key: q.key, value: v as Value["value"], unit: q.unit ?? null, confidence: 0.98, source: `${c.name} · ${m.tool}`, evidence: `${m.path} = ${JSON.stringify(getPath(cache.get(k), m.path ?? "$"))}` });
         }
-      } else if (c.kind === "AGENT" && cfg.mappings?.some((m) => m.question && byField(m.field))) {
+      } else if (c.kind === "AGENT" && cfg.mappings?.some((m) => m.question && byField(ts, m.field))) {
         for (const m of cfg.mappings) {
-          const q = byField(m.field);
+          const q = byField(ts, m.field);
           if (!q || !m.question || found.has(q.key)) continue;
           const question = interpolate(m.question, ctx);
           const answer = await askAgent(c, question, { vendor: ctx.vendor, period: ctx.period });
           L({ connector: c.name, action: "asked agent", detail: `${question} → ${answer.slice(0, 160)}`, ok: true });
           const v = coerce(q, answer, m.unit);
-          if (v !== null) found.set(q.key, { question_key: q.key, value: v as Value["value"], unit: q.unit ?? null, confidence: 0.85, source: `${c.name} (agent)`, evidence: answer.slice(0, 200) });
+          if (v !== null) put(c, { question_key: q.key, value: v as Value["value"], unit: q.unit ?? null, confidence: 0.85, source: `${c.name} (agent)`, evidence: answer.slice(0, 200) });
         }
       }
     } catch (e) {
@@ -109,21 +141,26 @@ export async function runDataSync(submissionId: string, opts: { actorId?: string
     }
   }
 
-  // 2) AI agent for anything still missing
-  const missing = targets.filter((q) => !found.has(q.key));
-  if (missing.length && connectors.length) {
-    if (!aiEnabled()) L({ action: "AI agent skipped", detail: `No ANTHROPIC_API_KEY — ${missing.length} question(s) need either a mapping or the AI agent.`, ok: false });
-    else {
-      try {
-        for (const v of await aiFill(missing, connectors, ctx, L)) {
-          const q = missing.find((x) => x.key === v.question_key);
-          if (!q || v.value === null || v.value === undefined) continue;
-          const val = coerce(q, v.value, v.unit);
-          if (val !== null) found.set(q.key, { ...v, value: val as Value["value"] });
-        }
-      } catch (e) {
-        L({ action: "AI agent error", detail: e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : (e as Error).message, ok: false });
+  // 2) AI agent for anything still missing — separately per owner, so a supplier's systems are never asked org questions.
+  const groups = [
+    { conns: connectors.filter((c) => !c.vendorId), qs: plan.org },
+    { conns: connectors.filter((c) => c.vendorId), qs: plan.vendor },
+  ].map((g) => ({ ...g, missing: g.qs.filter((q) => !found.has(q.key)) })).filter((g) => g.conns.length && g.missing.length);
+  const missingCount = new Set(groups.flatMap((g) => g.missing.map((q) => q.key))).size;
+  if (groups.length && !aiEnabled()) L({ action: "AI agent skipped", detail: `No ANTHROPIC_API_KEY — ${missingCount} question(s) need either a mapping or the AI agent.`, ok: false });
+  else for (const g of groups) {
+    const missing = g.missing.filter((q) => !found.has(q.key));
+    if (!missing.length) continue;
+    try {
+      for (const v of await aiFill(missing, g.conns, ctx, L)) {
+        const q = missing.find((x) => x.key === v.question_key);
+        if (!q || v.value === null || v.value === undefined) continue;
+        const val = coerce(q, v.value, v.unit);
+        const c = g.conns.find((x) => v.source.startsWith(x.name)) ?? g.conns[0];
+        if (val !== null) put(c, { ...v, value: val as Value["value"] });
       }
+    } catch (e) {
+      L({ action: "AI agent error", detail: e instanceof Anthropic.APIError ? `${e.status} ${e.message}` : (e as Error).message, ok: false });
     }
   }
 
@@ -133,21 +170,24 @@ export async function runDataSync(submissionId: string, opts: { actorId?: string
   const curMeta = { ...(fresh.answerMeta as Record<string, unknown>) };
   const changes: Prisma.AnswerChangeCreateManyInput[] = [];
   for (const v of found.values()) {
-    if ((curMeta[v.question_key] as { source?: string } | undefined)?.source === "reviewer") continue;
+    const m = curMeta[v.question_key] as MetaEntry | undefined;
+    if (m?.source === "reviewer") continue;
+    if (m?.source === "vendor" && !isEmpty(cur[v.question_key])) continue; // never overwrite what the vendor typed (even mid-sync)
     if (JSON.stringify(cur[v.question_key] ?? null) === JSON.stringify(v.value)) continue;
     changes.push({ submissionId: sub.id, questionKey: v.question_key, oldValue: (cur[v.question_key] ?? null) as Prisma.InputJsonValue, newValue: v.value as Prisma.InputJsonValue, source: "connector", actorId: opts.actorId ?? null });
     cur[v.question_key] = v.value;
-    curMeta[v.question_key] = { source: "connector", connector: v.source, confidence: v.confidence, evidence: v.evidence };
+    curMeta[v.question_key] = { source: "connector", connector: v.source, connectorName: v.connectorName, owner: v.owner, confidence: v.confidence, evidence: v.evidence };
   }
-  curMeta.__syncedAt = { source: "system", at: new Date().toISOString() } as never;
+  // The scheduler auto-syncs org systems once per request (__syncedAt); a supplier's own sync must not suppress that.
+  curMeta[scope === "vendor" ? "__vendorSyncedAt" : "__syncedAt"] = { source: "system", at: new Date().toISOString() } as never;
   await db.$transaction([
     db.submission.update({ where: { id: sub.id }, data: { answers: cur as Prisma.InputJsonValue, answerMeta: curMeta as Prisma.InputJsonValue } }),
     db.answerChange.createMany({ data: changes }),
-    db.syncRun.update({ where: { id: run.id }, data: { status: log.some((l) => !l.ok) && !found.size ? "FAILED" : "DONE", finishedAt: new Date(), log: log as unknown as Prisma.InputJsonValue, values: [...found.values()] as unknown as Prisma.InputJsonValue, mode: missing.length && aiEnabled() ? "mixed" : "mapping" } }),
+    db.syncRun.update({ where: { id: run.id }, data: { status: log.some((l) => !l.ok) && !found.size ? "FAILED" : "DONE", finishedAt: new Date(), log: log as unknown as Prisma.InputJsonValue, values: [...found.values()] as unknown as Prisma.InputJsonValue, mode: missingCount && aiEnabled() ? "mixed" : "mapping" } }),
   ]);
-  await audit(sub.orgId, opts.actorId, "connectors.sync", "Submission", sub.id, { filled: found.size, of: targets.length });
-  void import("../webhooks").then((w) => w.fireInBackground(sub.orgId, "connector.sync_completed", { submissionId: sub.id, runId: run.id, vendorId: sub.vendorId, periodKey: sub.periodKey, filled: found.size, of: targets.length })).catch(() => {});
-  return { values: [...found.values()], log };
+  await audit(sub.orgId, opts.actorId, "connectors.sync", "Submission", sub.id, { scope, filled: found.size, of: targets.length });
+  void import("../webhooks").then((w) => w.fireInBackground(sub.orgId, "connector.sync_completed", { submissionId: sub.id, runId: run.id, vendorId: sub.vendorId, periodKey: sub.periodKey, scope, filled: found.size, of: targets.length })).catch(() => {});
+  return { values: [...found.values()], log, filled: changes.length };
 }
 
 type Conn = Awaited<ReturnType<typeof db.connector.findMany<{ include: { endpoints: true } }>>>[number];

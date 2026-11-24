@@ -49,6 +49,28 @@ export async function addDemoConnectors(orgId: string, createdById?: string | nu
   }
 }
 
+export const DEMO_ERP_NAME = "Northwind ERP";
+
+/**
+ * A supplier-owned demo connector: the vendor's own ERP (REST, API key) mapped to the vendor-answered
+ * questions of the supplier quality review. Idempotent per vendor + name.
+ */
+export async function addDemoVendorConnector(orgId: string, vendorId: string, createdById?: string | null, name = DEMO_ERP_NAME) {
+  const existing = await db.connector.findFirst({ where: { orgId, vendorId, name } });
+  if (existing) return existing;
+  return db.connector.create({ data: {
+    orgId, vendorId, createdById, name, kind: "REST", baseUrl: `${appUrl()}/api/demo/erp`, authType: "API_KEY",
+    config: { description: "Our ERP: deliveries, shipped parts and on-time performance per customer (demo).", apiKeyHeader: "x-api-key" },
+    secrets: encryptJson({ apiKey: DEMO.erpApiKey }),
+    endpoints: { create: [
+      { name: "Delivery KPIs", method: "GET", path: "/suppliers/{{vendor.code}}/kpis?from={{period.start}}&to={{period.end}}", description: "Parts shipped and on-time delivery % for the period.",
+        mappings: [{ path: "deliveries.on_time_pct", field: "on_time_delivery_pct" }, { path: "deliveries.parts_shipped", field: "parts_delivered" }] },
+    ] },
+  } });
+}
+
+const hasQuestion = (def: unknown, key: string) => ((def as { sections?: { questions?: { key: string }[] }[] })?.sections ?? []).some((s) => (s.questions ?? []).some((q) => q.key === key));
+
 /** Adds connectors, dictionary, vendor codes, a system-data survey and a public NPS survey to the demo org. */
 export async function ensureDemoExtras(orgId: string) {
   await seedDictionary(orgId);
@@ -65,12 +87,24 @@ export async function ensureDemoExtras(orgId: string) {
     { key: "capa", name: "Open corrective actions", groupId: gov?.id, weight: 1, expression: "open_capas", scoring: { method: "bands", higherIsBetter: false, bands: [{ gte: 0, score: 100 }, { gte: 2, score: 70 }, { gte: 5, score: 30 }, { gte: 1e9, score: 0 }] } },
   ]) await db.parameter.upsert({ where: { orgId_key: { orgId, key: p.key } }, create: { orgId, ...p, scoring: p.scoring as Prisma.InputJsonValue }, update: {} });
 
-  if (!(await db.template.findFirst({ where: { orgId, name: "Supplier quality review" } }))) {
+  const sq = await db.template.findFirst({ where: { orgId, name: "Supplier quality review" }, include: { versions: { orderBy: { version: "desc" } } } });
+  if (sq) {
+    // Live demo orgs created before the supplier-reported questions existed: publish a new version and move the campaign to it.
+    const latest = sq.versions.find((v) => v.published);
+    if (latest && !hasQuestion(latest.definition, "supplier_on_time_delivery")) {
+      const v = await db.templateVersion.create({ data: { templateId: sq.id, version: (sq.versions[0]?.version ?? 0) + 1, definition: SUPPLIER_QUALITY as unknown as Prisma.InputJsonValue, published: true } });
+      await db.campaign.updateMany({ where: { orgId, name: "Quarterly supplier quality review", templateVersionId: { in: sq.versions.map((x) => x.id) } }, data: { templateVersionId: v.id } });
+    }
+  }
+  if (!sq) {
     const t = await db.template.create({ data: { orgId, name: "Supplier quality review", description: "Quality data from our systems (QMS, VMS, procurement agent) + the supplier's view." } });
     const v = await db.templateVersion.create({ data: { templateId: t.id, version: 1, definition: SUPPLIER_QUALITY as unknown as Prisma.InputJsonValue, published: true } });
     const vendors = await db.vendor.findMany({ where: { orgId } });
     await db.campaign.create({ data: { orgId, templateVersionId: v.id, name: "Quarterly supplier quality review", frequency: "QUARTERLY", startDate: new Date("2026-10-01T00:00:00Z"), dueDays: 21, reminderDays: [7, 3, 1], createdById: owner?.id, vendors: { create: vendors.map((x) => ({ vendorId: x.id })) } } });
   }
+
+  const northwind = await db.vendor.findFirst({ where: { orgId, name: "Northwind Castings" } });
+  if (northwind) await addDemoVendorConnector(orgId, northwind.id, (await db.user.findFirst({ where: { orgId, vendorId: northwind.id, role: "VENDOR_ADMIN" } }))?.id ?? null);
 
   if (!(await db.template.findFirst({ where: { orgId, name: "Customer satisfaction (NPS)" } }))) {
     const t = await db.template.create({ data: { orgId, name: "Customer satisfaction (NPS)", description: "Tell us how we're doing — takes 2 minutes." } });
