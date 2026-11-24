@@ -85,3 +85,26 @@ SOCIAL
     expect(validateTemplate(definition)).toEqual([]);
   });
 });
+
+describe("semantic matching, units and discovered data", () => {
+  const dict = [
+    { key: "electricity_kwh", label: "Electricity consumption", unit: "kWh", synonyms: ["units consumed", "energy used", "kwh billed"] },
+    { key: "contract_demand_kva", label: "Contract demand", unit: "kVA", synonyms: ["sanctioned load"] },
+  ];
+  const schema: ExtractionSchema = { fields: [{ key: "kwh", label: "Electricity consumption", type: "number", unit: "kWh", synonyms: ["energy used"] }] };
+  const doc = { agent: "pdf" as const, visuals: [], notes: [], text: "POWERCO\nEnergy used: 12.45 MWh\nSanctioned load: 250 kVA\nMeter no: 99812" };
+  it("matches a differently-named label, converts MWh to kWh, and surfaces other facts", () => {
+    const r = extractHeuristic(doc, schema, dict);
+    expect(r.fields.kwh.value).toBe(12450);
+    expect(r.fields.kwh.converted).toBe("12.45 mwh → 12450 kWh");
+    expect(r.discovered.map((d) => d.label)).toEqual(["Sanctioned load", "Meter no"]);
+    expect(r.discovered[0].suggestedField).toBe("contract_demand_kva");
+    expect(r.discovered[1].suggestedField).toBeNull();
+  });
+  it("dictionary matching handles exact synonyms and containment", async () => {
+    const { matchDictionary } = await import("@/lib/agents/extractor");
+    expect(matchDictionary("Units Consumed (kWh)", dict)).toBe("electricity_kwh");
+    expect(matchDictionary("Total kWh billed this month", dict)).toBe("electricity_kwh");
+    expect(matchDictionary("Invoice number", dict)).toBeNull();
+  });
+});

@@ -14,6 +14,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     { href: "/reviews", label: "Review queue", show: can(user.role, "submissions.review") },
     { href: "/templates", label: "Templates", show: true },
     { href: "/framework", label: "Rating framework", show: true },
+    { href: "/fields", label: "Data dictionary", show: true },
+    { href: "/connectors", label: "Connected systems", show: can(user.role, "integrations.manage") },
     { href: "/users", label: "People", show: can(user.role, "users.manage") },
     { href: "/settings", label: "Settings & SSO", show: can(user.role, "sso.manage") },
     { href: "/outbox", label: "Email outbox", show: can(user.role, "audit.view") },

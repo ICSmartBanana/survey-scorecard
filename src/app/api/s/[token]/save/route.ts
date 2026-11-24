@@ -11,7 +11,8 @@ export async function POST(req: NextRequest, ctx: { params: Promise<{ token: str
   if (!a.canFill) return NextResponse.json({ error: "This survey can't be edited" }, { status: 403 });
   const { answers: incoming } = (await req.json()) as { answers: Record<string, unknown> };
   const def = a.sub.campaign.templateVersion.definition as unknown as TemplateDefinition;
-  const allowed = new Set(allQuestions(def).filter((q) => q.type !== "file" && q.type !== "computed").map((q) => q.key));
+  const editable = allQuestions(def).filter((q) => q.type !== "file" && q.type !== "computed" && q.answeredBy !== "org");
+  const allowed = new Set([...editable.map((q) => q.key), ...editable.filter((q) => q.allowOther).map((q) => `${q.key}__other`)]);
   const answers = { ...(a.sub.answers as Record<string, unknown>) };
   const meta = { ...(a.sub.answerMeta as Record<string, unknown>) };
   const changes: Prisma.AnswerChangeCreateManyInput[] = [];

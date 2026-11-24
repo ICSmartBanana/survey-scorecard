@@ -81,11 +81,15 @@ export async function seedDemo({ reset = true }: { reset?: boolean } = {}) {
     if (!isLatest) await scoreSubmission(s.id);
   }
   // One deliberately suspicious upload: Zenith re-uses Kaveri's bill
-  const zenithOpen = subs.find((s) => s.periodKey === latest && s.vendor.name === "Zenith Plastics")!;
+  const zenithOpen = subs.find((s) => s.periodKey === latest && s.vendor?.name === "Zenith Plastics")!;
   const kaveriAtt = await db.attachment.findFirstOrThrow({ where: { submission: { periodKey: latest, vendor: { name: "Kaveri Logistics" } } } });
   const dup = await db.attachment.create({ data: { submissionId: zenithOpen.id, questionKey: "electricity_bill", filename: "bill.pdf", mimeType: "application/pdf", size: kaveriAtt.size, sha256: kaveriAtt.sha256, storagePath: kaveriAtt.storagePath } });
   await db.submission.update({ where: { id: zenithOpen.id }, data: { answers: { electricity_bill: [dup.id], employees: 210 } as never, status: "IN_PROGRESS" } });
   await processAttachment(dup.id);
+
+  // Connectors, data dictionary, system-data survey, public NPS survey.
+  const { ensureDemoExtras } = await import("./connectors/demo-setup");
+  await ensureDemoExtras(org.id);
 
   // Clear the back-filled invite/overdue noise, then let the scheduler produce today's real reminders.
   await db.emailLog.deleteMany({ where: { orgId: org.id } });

@@ -31,7 +31,7 @@ export default async function CampaignsPage() {
                 <tr key={c.id}>
                   <td><Link href={`/campaigns/${c.id}`} className="font-medium hover:underline">{c.name}</Link></td>
                   <td>{c.templateVersion.template.name} <span className="text-xs text-stone-500">v{c.templateVersion.version}</span></td>
-                  <td>{FREQ[c.frequency]}</td><td>{c._count.vendors}</td><td>{done}/{c.submissions.length}</td><td>{fmtDate(c.startDate)}</td><td><StatusBadge status={c.status} /></td>
+                  <td>{c.collector === "PUBLIC" ? "Public link" : FREQ[c.frequency]}</td><td>{c.collector === "PUBLIC" ? "—" : c._count.vendors}</td><td>{done}/{c.submissions.length}</td><td>{fmtDate(c.startDate)}</td><td><StatusBadge status={c.status} /></td>
                 </tr>);
             })}</tbody>
           </table>

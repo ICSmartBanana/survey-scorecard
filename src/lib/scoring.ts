@@ -22,7 +22,7 @@ export function buildContext(def: TemplateDefinition, answers: Record<string, un
   for (const q of allQuestions(def)) {
     const v = answers[q.key];
     switch (q.type) {
-      case "number": case "rating":
+      case "number": case "rating": case "slider": case "nps":
         ctx[q.key] = v === undefined || v === null || v === "" ? null : Number(v); break;
       case "boolean":
         ctx[q.key] = v === true || v === "true" || v === "yes"; break;
@@ -41,6 +41,17 @@ export function buildContext(def: TemplateDefinition, answers: Record<string, un
       }
       case "file":
         ctx[q.key] = Array.isArray(v) ? v.length : v ? 1 : 0; break;
+      case "matrix": {
+        const m = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, string>;
+        ctx[q.key] = m;
+        if (q.options?.some((o) => o.score !== undefined)) {
+          const rowScores = Object.values(m).map((c) => q.options!.find((o) => o.value === c)?.score).filter((x): x is number => x !== undefined);
+          if (rowScores.length) scores[q.key] = rowScores.reduce((a, b) => a + b, 0) / rowScores.length;
+        }
+        break;
+      }
+      case "ranking":
+        ctx[q.key] = Array.isArray(v) ? v : []; break;
       case "computed":
         break; // evaluated with metrics
       default:

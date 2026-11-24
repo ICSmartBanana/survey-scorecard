@@ -25,3 +25,11 @@ describe("starter framework", () => {
     expect(out.coverage).toBe(1);
   });
 });
+
+import { GALLERY } from "@/lib/gallery";
+import { validateTemplate } from "@/lib/validate-template";
+describe("template gallery", () => {
+  it("every gallery template is valid", () => {
+    for (const g of GALLERY) if (g.definition) expect(validateTemplate(g.definition), g.key).toEqual([]);
+  });
+});

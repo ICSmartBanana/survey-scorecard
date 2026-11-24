@@ -17,7 +17,7 @@ async function vendorRecipients(vendorId: string) {
  */
 export async function runScheduler(now = new Date()) {
   const stats = { issued: 0, reminders: 0, overdue: 0, purged: 0 };
-  const campaigns = await db.campaign.findMany({ where: { status: "ACTIVE" }, include: { org: true, vendors: { include: { vendor: true } } } });
+  const campaigns = await db.campaign.findMany({ where: { status: "ACTIVE", collector: "VENDORS" }, include: { org: true, vendors: { include: { vendor: true } } } });
 
   for (const c of campaigns) {
     const cutoff = retentionCutoff(c.org.retentionMonths, now);
@@ -43,9 +43,10 @@ export async function runScheduler(now = new Date()) {
   }
 
   // Reminders and overdue notices
-  const open = await db.submission.findMany({ where: { status: { in: OPEN }, campaign: { status: "ACTIVE" } }, include: { campaign: { include: { org: true } }, vendor: true } });
+  const open = await db.submission.findMany({ where: { status: { in: OPEN }, vendorId: { not: null }, campaign: { status: "ACTIVE", collector: "VENDORS" } }, include: { campaign: { include: { org: true } }, vendor: true } });
   for (const s of open) {
     const sent = new Set((s.remindersSent as string[]) ?? []);
+    if (!s.vendorId) continue; // public-link responses get no reminders
     const recips = await vendorRecipients(s.vendorId);
     const msLeft = s.dueDate.getTime() - now.getTime();
     const label = s.periodKey;
@@ -68,6 +69,20 @@ export async function runScheduler(now = new Date()) {
     }
     await db.submission.update({ where: { id: s.id }, data: { remindersSent: [...sent] } });
   }
+
+  // Auto-fill "answered by our systems" questions for newly issued requests (a few per run to bound runtime).
+  const { runDataSync } = await import("./agents/data-agent");
+  const fresh = await db.submission.findMany({ where: { vendorId: { not: null }, status: { in: OPEN }, createdAt: { gte: new Date(now.getTime() - 30 * 86400000) }, campaign: { status: "ACTIVE" } }, include: { campaign: { include: { templateVersion: true } } }, take: 50, orderBy: { createdAt: "desc" } });
+  let synced = 0;
+  for (const s of fresh) {
+    if (synced >= 4) break;
+    if ((s.answerMeta as Record<string, unknown>).__syncedAt) continue;
+    const def = s.campaign.templateVersion.definition as unknown as { sections: { questions: { answeredBy?: string }[] }[] };
+    if (!def.sections.some((x) => x.questions.some((q) => q.answeredBy === "org"))) continue;
+    if (!(await db.connector.count({ where: { orgId: s.orgId, status: "ACTIVE" } }))) continue;
+    try { await runDataSync(s.id); synced++; } catch (e) { console.error("auto-sync failed", s.id, e); }
+  }
+  (stats as Record<string, number>).synced = synced;
 
   stats.purged = await enforceRetention(now);
   return stats;

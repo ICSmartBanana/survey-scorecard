@@ -34,3 +34,23 @@ describe("answer validation", () => {
     expect(ok).toEqual({});
   });
 });
+
+describe("new question types", () => {
+  const def: TemplateDefinition = { sections: [{ id: "s", title: "S", questions: [
+    { key: "sat", label: "Satisfaction", type: "matrix", required: true, rows: [{ value: "quality", label: "Quality" }, { value: "price", label: "Price" }], options: [{ value: "1", label: "Poor", score: 0 }, { value: "5", label: "Great", score: 100 }] },
+    { key: "rank", label: "Rank", type: "ranking", required: true, options: [{ value: "a", label: "A" }, { value: "b", label: "B" }] },
+    { key: "nps", label: "NPS", type: "nps", required: true },
+    { key: "src", label: "Source", type: "radio", allowOther: true, options: [{ value: "web", label: "Web" }] },
+    { key: "qms_ppm", label: "PPM", type: "number", answeredBy: "org", required: true },
+  ] }], metrics: [] };
+  it("validates matrix rows, ranking completeness, NPS range, Other text; skips org questions", () => {
+    const e = validateAnswers(def, { sat: { quality: "5" }, rank: ["a"], nps: 11, src: "__other" }, {});
+    expect(e.sat).toMatch(/1 left/); expect(e.rank).toBeDefined(); expect(e.nps).toBeDefined(); expect(e.src).toMatch(/Other/);
+    expect(e.qms_ppm).toBeUndefined();
+    expect(validateAnswers(def, { sat: { quality: "5", price: "1" }, rank: ["b", "a"], nps: 9, src: "__other", src__other: "Trade fair" }, {})).toEqual({});
+  });
+  it("scores matrix as the average row score", async () => {
+    const { buildContext } = await import("@/lib/scoring");
+    expect(buildContext(def, { sat: { quality: "5", price: "1" } }).__scores!.sat).toBe(50);
+  });
+});

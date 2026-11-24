@@ -17,7 +17,8 @@ export function validateTemplate(def: TemplateDefinition): string[] {
     keys.add(q.key);
     if (!QUESTION_TYPES.includes(q.type)) errs.push(`"${q.key}": unknown type "${q.type}".`);
     if (!q.label?.trim()) errs.push(`"${q.key}": label is required.`);
-    if (["select", "radio", "checkbox"].includes(q.type) && !q.options?.length) errs.push(`"${q.key}": add at least one option.`);
+    if (["select", "radio", "checkbox", "ranking", "matrix"].includes(q.type) && !q.options?.length) errs.push(`"${q.key}": add at least one option.`);
+    if (q.type === "matrix" && !q.rows?.length) errs.push(`"${q.key}": add at least one row.`);
     if (q.type === "computed" && !q.expression) errs.push(`"${q.key}": computed questions need a formula.`);
   }
   for (const m of def.metrics ?? []) {
@@ -53,14 +54,26 @@ export function isVisible(q: Question, answers: Record<string, unknown>): boolea
 
 const empty = (v: unknown) => v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
 
-/** Validate vendor answers before submission. Returns {questionKey: message}. */
+/** Validate vendor answers before submission. Returns {questionKey: message}. Org-answered questions are skipped. */
 export function validateAnswers(def: TemplateDefinition, answers: Record<string, unknown>, attachmentCounts: Record<string, number>): Record<string, string> {
   const errs: Record<string, string> = {};
   for (const q of allQuestions(def)) {
-    if (q.type === "computed" || !isVisible(q, answers)) continue;
+    if (q.type === "computed" || q.answeredBy === "org" || !isVisible(q, answers)) continue;
     const v = q.type === "file" ? (attachmentCounts[q.key] ? 1 : null) : answers[q.key];
     if (empty(v)) { if (q.required) errs[q.key] = "Required"; continue; }
-    if (q.type === "number" || q.type === "rating") {
+    if (q.type === "matrix") {
+      const m = (v ?? {}) as Record<string, string>;
+      const missing = (q.rows ?? []).filter((r) => !m[r.value]);
+      if (q.required && missing.length) errs[q.key] = `Answer every row (${missing.length} left)`;
+      continue;
+    }
+    if (q.type === "ranking") {
+      if (!Array.isArray(v) || (q.required && v.length !== (q.options?.length ?? 0))) errs[q.key] = "Rank every item";
+      continue;
+    }
+    if (q.type === "time" && !/^\d{2}:\d{2}$/.test(String(v))) errs[q.key] = "Invalid time";
+    if (q.type === "nps") { const n = Number(v); if (!Number.isInteger(n) || n < 0 || n > 10) errs[q.key] = "Pick 0–10"; }
+    if (q.type === "number" || q.type === "rating" || q.type === "slider") {
       const n = Number(v);
       if (!Number.isFinite(n)) errs[q.key] = "Must be a number";
       else if (q.min !== undefined && n < q.min) errs[q.key] = `Must be at least ${q.min}`;
@@ -74,7 +87,8 @@ export function validateAnswers(def: TemplateDefinition, answers: Record<string,
       if (!r?.start || !r?.end) { if (q.required) errs[q.key] = "Both dates required"; }
       else if (r.start > r.end) errs[q.key] = "Start must be before end";
     }
-    if ((q.type === "select" || q.type === "radio") && !q.options?.some((o) => o.value === v)) errs[q.key] = "Invalid choice";
+    if ((q.type === "select" || q.type === "radio") && !q.options?.some((o) => o.value === v) && !(q.allowOther && v === "__other")) errs[q.key] = "Invalid choice";
+    if (q.allowOther && (v === "__other" || (Array.isArray(v) && v.includes("__other"))) && !String(answers[`${q.key}__other`] ?? "").trim()) errs[q.key] = "Please specify “Other”";
   }
   return errs;
 }

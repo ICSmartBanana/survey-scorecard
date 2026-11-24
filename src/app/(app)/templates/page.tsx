@@ -5,6 +5,7 @@ import { can } from "@/lib/rbac";
 import { allQuestions, type TemplateDefinition } from "@/lib/types";
 import { PageHeader, fmtDate } from "@/components/ui";
 import { createTemplate } from "./actions";
+import { GALLERY } from "@/lib/gallery";
 import { ImportForm } from "./import-form";
 
 export default async function TemplatesPage() {
@@ -19,7 +20,14 @@ export default async function TemplatesPage() {
           <form action={createTemplate} className="card space-y-3 p-4">
             <div className="font-hand text-2xl">New template</div>
             <input name="name" className="input" placeholder="e.g. Quarterly ESG questionnaire" required />
-            <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="starter" /> Start from the ESG &amp; performance starter</label>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {GALLERY.map((g, i) => (
+                <label key={g.key} className="cursor-pointer rounded-xl border border-line bg-white p-2.5 text-sm has-[:checked]:border-brand-500 has-[:checked]:bg-mint/40">
+                  <input type="radio" name="gallery" value={g.key} defaultChecked={i === 0} className="mr-1.5" /><b>{g.name}</b>
+                  <div className="mt-0.5 text-xs text-stone-500">{g.description}</div>
+                </label>
+              ))}
+            </div>
             <button className="btn-primary">Create</button>
           </form>
           <ImportForm />

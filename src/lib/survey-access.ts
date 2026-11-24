@@ -14,12 +14,12 @@ export async function accessByToken(token: string) {
     where: { accessToken: token },
     include: { vendor: true, org: true, campaign: { include: { templateVersion: true } }, attachments: { orderBy: { createdAt: "asc" } } },
   });
-  if (!sub || sub.campaign.status === "CLOSED" || sub.vendor.status !== "ACTIVE") return null;
+  if (!sub || sub.campaign.status === "CLOSED" || (sub.vendor && sub.vendor.status !== "ACTIVE")) return null;
   const user = await currentUser();
   let role = "VENDOR_ADMIN";
   let actorId: string | null = null;
   if (user && user.orgId === sub.orgId) {
-    if (isVendorRole(user.role) && user.vendorId === sub.vendorId) { role = user.role; actorId = user.id; }
+    if (isVendorRole(user.role) && sub.vendorId && user.vendorId === sub.vendorId) { role = user.role; actorId = user.id; }
     else if (!isVendorRole(user.role)) { role = "VENDOR_VIEWER"; actorId = user.id; } // internal staff opening the vendor link: read-only
   }
   const editable = EDITABLE.includes(sub.status);

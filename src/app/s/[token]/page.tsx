@@ -15,7 +15,7 @@ export default async function SurveyPage({ params }: { params: Promise<{ token: 
           <div>
             <div className="text-xs font-bold uppercase tracking-wide text-stone-500">{sub.org.name} requests</div>
             <h1 className="text-4xl leading-tight">{sub.campaign.name}</h1>
-            <div className="text-sm text-stone-500">{sub.vendor.name} · period {sub.periodKey} ({fmtDate(sub.periodStart)} – {fmtDate(sub.periodEnd)}) · due {fmtDate(sub.dueDate)}</div>
+            <div className="text-sm text-stone-500">{sub.vendor ? `${sub.vendor.name} · period ${sub.periodKey}` : "Response"} ({fmtDate(sub.periodStart)} – {fmtDate(sub.periodEnd)}) · due {fmtDate(sub.dueDate)}</div>
           </div>
           <StatusBadge status={sub.status} />
         </div>

@@ -102,6 +102,10 @@ export function verify(i: VerifyInput): { checks: Check[]; needsReview: boolean 
   for (const d of i.duplicateOf)
     checks.push({ code: "duplicate", level: "fail", message: `Identical file was already submitted by ${d.vendorName} for ${d.periodKey}.` });
 
+  for (const f of i.schema.fields) {
+    const c = i.result.fields[f.key]?.converted;
+    if (c) checks.push({ code: "unit", level: "pass", message: `"${f.label}" converted ${c}.` });
+  }
   for (const issue of i.result.issues) checks.push({ code: "agent_note", level: "warn", message: issue });
 
   return { checks, needsReview: checks.some((c) => c.level !== "pass") };

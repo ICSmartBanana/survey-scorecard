@@ -4,14 +4,16 @@ import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
 import { can } from "@/lib/rbac";
 import { isVisible } from "@/lib/validate-template";
-import type { Question, TemplateDefinition } from "@/lib/types";
+import { respondentLabel, type Question, type TemplateDefinition } from "@/lib/types";
 import { PageHeader, StatusBadge, GradeBadge, fmtDate } from "@/components/ui";
 import { AttachmentCard } from "@/components/survey-form";
 import { attachmentView } from "@/lib/survey-access";
-import { approve, requestChanges, editAnswer, reviewAttachment, reprocessAttachment, rescore } from "../actions";
+import { mapDiscovered, addDiscoveredAsField } from "../../fields/actions";
+import type { Discovered } from "@/lib/agents/extractor";
+import { approve, requestChanges, editAnswer, reviewAttachment, reprocessAttachment, rescore, syncFromSystems } from "../actions";
 
-type Meta = Record<string, { source: string; filename?: string; confidence?: number }>;
-const SRC: Record<string, string> = { ai: "bg-brand-100 text-brand-700", vendor: "bg-stone-100 text-stone-600", reviewer: "bg-violet-100 text-violet-800" };
+type Meta = Record<string, { source: string; filename?: string; confidence?: number; connector?: string; evidence?: string }>;
+const SRC: Record<string, string> = { ai: "bg-brand-100 text-brand-700", vendor: "bg-stone-100 text-stone-600", reviewer: "bg-violet-100 text-violet-800", connector: "bg-sky text-sky-800" };
 
 function show(q: Question, v: unknown) {
   if (v === undefined || v === null || v === "") return <span className="text-stone-400">—</span>;
@@ -35,12 +37,14 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
   const meta = s.answerMeta as Meta;
   const actors = await db.user.findMany({ where: { id: { in: s.history.map((h) => h.actorId).filter(Boolean) as string[] } }, select: { id: true, name: true } });
   const actorName = (id: string | null) => actors.find((a) => a.id === id)?.name;
+  const syncRuns = await db.syncRun.findMany({ where: { submissionId: s.id }, orderBy: { startedAt: "desc" }, take: 5 });
+  const dictionary = await db.fieldDefinition.findMany({ where: { orgId: user.orgId }, orderBy: { label: "asc" }, select: { key: true, label: true } });
   const params2 = s.score?.parameters as Record<string, { name: string; raw: number | null; score: number | null }> | undefined;
   const metrics = s.score?.metrics as Record<string, number | null> | undefined;
 
   return (
     <>
-      <PageHeader title={`${s.vendor.name} · ${s.periodKey}`}
+      <PageHeader title={`${respondentLabel(s)} · ${s.vendor ? s.periodKey : "public response"}`}
         subtitle={<><Link href={`/campaigns/${s.campaignId}`} className="underline">{s.campaign.name}</Link> · due {fmtDate(s.dueDate)} · submitted {fmtDate(s.submittedAt)} · <a className="underline" href={`/s/${s.accessToken}`} target="_blank">vendor view</a></>}
         actions={<StatusBadge status={s.status} />} />
 
@@ -52,6 +56,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
             <button className="btn-primary">{s.status === "APPROVED" ? "Re-approve" : "Approve & score"}</button>
             <button formAction={requestChanges} className="btn-secondary">Request changes</button>
           </form>
+          {s.vendor && <form action={syncFromSystems} className="flex items-center gap-2"><input type="hidden" name="id" value={s.id} /><label className="flex items-center gap-1 text-xs"><input type="checkbox" name="includeVendor" /> also fill empty vendor answers</label><button className="btn-secondary">⇄ Fetch from connected systems</button></form>}
           {s.status === "APPROVED" && <form action={rescore}><input type="hidden" name="id" value={s.id} /><button className="btn-secondary">Re-score with current framework</button></form>}
         </div>
       )}
@@ -69,7 +74,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                     <div key={q.key} className="px-4 py-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="text-sm text-stone-600">{q.label}{q.unit && ` (${q.unit})`}</div>
-                        {meta[q.key] && <span className={`badge ${SRC[meta[q.key].source] ?? ""}`}>{meta[q.key].source === "ai" ? `AI · ${meta[q.key].filename ?? "document"}${meta[q.key].confidence !== undefined ? ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}%` : ""}` : meta[q.key].source}</span>}
+                        {meta[q.key] && <span title={meta[q.key].evidence ?? ""} className={`badge ${SRC[meta[q.key].source] ?? ""}`}>{meta[q.key].source === "ai" ? `AI · ${meta[q.key].filename ?? "document"}${meta[q.key].confidence !== undefined ? ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}%` : ""}` : meta[q.key].source === "connector" ? `⇄ ${meta[q.key].connector}` : meta[q.key].source}</span>}
+                        {!meta[q.key] && q.answeredBy === "org" && <span className="badge bg-sky/60 text-sky-800">from our systems</span>}
                       </div>
                       {q.type === "file" ? (
                         <div className="mt-2 space-y-2">
@@ -83,6 +89,29 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                                   <form action={reviewAttachment}><input type="hidden" name="attachmentId" value={a.id} /><input type="hidden" name="status" value="REJECTED" /><button className="text-red-700 hover:underline">reject</button></form>
                                   <form action={reprocessAttachment}><input type="hidden" name="attachmentId" value={a.id} /><button className="text-stone-600 hover:underline">re-run agents</button></form>
                                 </div>
+                              )}
+                              {((a.extraction as { discovered?: Discovered[] } | null)?.discovered ?? []).length > 0 && (
+                                <details className="mt-2 rounded-xl bg-lavender/40 p-2 text-xs">
+                                  <summary className="cursor-pointer font-semibold">Also found on this document ({(a.extraction as unknown as { discovered: Discovered[] }).discovered.length})</summary>
+                                  <table className="mt-1 w-full">
+                                    <tbody>{(a.extraction as unknown as { discovered: Discovered[] }).discovered.map((d, i) => (
+                                      <tr key={i} className="border-t border-line/60">
+                                        <td className="py-1 pr-2 text-stone-600">{d.label}</td><td className="py-1 pr-2 font-semibold">{d.value}{d.unit ? ` ${d.unit}` : ""}</td>
+                                        <td className="py-1 text-right">
+                                          {review && (
+                                            <span className="inline-flex flex-wrap justify-end gap-1">
+                                              <form action={mapDiscovered} className="inline-flex gap-1">
+                                                <input type="hidden" name="label" value={d.label} /><input type="hidden" name="value" value={d.value} /><input type="hidden" name="unit" value={d.unit ?? ""} /><input type="hidden" name="attachmentId" value={a.id} />
+                                                <select name="fieldKey" defaultValue={d.suggestedField ?? ""} className="input w-36 py-0.5 text-xs"><option value="" disabled>map to…</option>{dictionary.map((f) => <option key={f.key} value={f.key}>{f.label}</option>)}</select>
+                                                <button className="btn-secondary btn-sm">{d.suggestedField ? "Confirm" : "Map"}</button>
+                                              </form>
+                                              {!d.suggestedField && <form action={addDiscoveredAsField}><input type="hidden" name="label" value={d.label} /><input type="hidden" name="unit" value={d.unit ?? ""} /><input type="hidden" name="dataType" value={d.unit ? "number" : "string"} /><input type="hidden" name="back" value={`/reviews/${s.id}`} /><button className="btn-secondary btn-sm">New field</button></form>}
+                                            </span>
+                                          )}
+                                        </td>
+                                      </tr>))}</tbody>
+                                  </table>
+                                </details>
                               )}
                             </div>
                           ))}
@@ -122,8 +151,19 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
               </>
             ) : <p className="mt-1 text-sm text-stone-500">Scored on approval.</p>}
           </section>
+          {syncRuns.length > 0 && (
+            <section className="card p-4">
+              <h2 className="mb-2 font-hand text-2xl">System data syncs</h2>
+              {syncRuns.map((r) => (
+                <details key={r.id} className="mb-2 text-xs">
+                  <summary className="cursor-pointer"><b>{r.status === "DONE" ? "✓" : "✕"}</b> {r.startedAt.toISOString().slice(0, 16).replace("T", " ")} · {(r.values as unknown[]).length} values · {r.mode}</summary>
+                  <ul className="mt-1 space-y-1 border-l-2 border-line pl-2">{(r.log as { connector?: string; action: string; detail?: string; ok: boolean }[]).map((l, i) => <li key={i} className={l.ok ? "" : "text-red-700"}>{l.connector && <b>{l.connector}: </b>}{l.action}{l.detail && <span className="text-stone-500"> — {l.detail}</span>}</li>)}</ul>
+                </details>
+              ))}
+            </section>
+          )}
           <section className="card p-4">
-            <h2 className="mb-2 text-sm font-semibold">Answer history</h2>
+            <h2 className="mb-2 font-hand text-2xl">Answer history</h2>
             <ol className="space-y-2 text-xs">{s.history.map((h) => (
               <li key={h.id} className="border-l-2 border-line pl-2">
                 <div><code>{h.questionKey}</code>: <span className="text-stone-400 line-through">{JSON.stringify(h.oldValue)}</span> → <b>{JSON.stringify(h.newValue)}</b></div>

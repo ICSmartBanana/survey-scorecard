@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
+import { respondentLabel } from "@/lib/types";
 import { PageHeader, StatusBadge, fmtDate, Empty } from "@/components/ui";
 
 const TABS = [["SUBMITTED", "To review"], ["CHANGES_REQUESTED", "Changes requested"], ["APPROVED", "Approved"], ["ALL", "All"]] as const;
@@ -9,7 +10,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
   const user = await requireUser("submissions.review");
   const status = (await searchParams).status ?? "SUBMITTED";
   const subs = await db.submission.findMany({
-    where: { orgId: user.orgId, ...(status === "ALL" ? {} : { status }) },
+    where: { orgId: user.orgId, campaign: { collector: "VENDORS" }, ...(status === "ALL" ? {} : { status }) },
     orderBy: [{ submittedAt: "desc" }, { updatedAt: "desc" }], take: 200,
     include: { vendor: true, campaign: true, attachments: { select: { checks: true, reviewStatus: true } } },
   });
@@ -26,7 +27,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
               const fails = flags.filter((f) => f.level === "fail").length;
               return (
                 <tr key={s.id}>
-                  <td><Link href={`/reviews/${s.id}`} className="font-medium hover:underline">{s.vendor.name}</Link></td>
+                  <td><Link href={`/reviews/${s.id}`} className="font-medium hover:underline">{respondentLabel(s)}</Link></td>
                   <td>{s.campaign.name}</td><td>{s.periodKey}</td><td>{fmtDate(s.submittedAt)}</td>
                   <td>{flags.length ? <span className={`badge ${fails ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-800"}`}>{fails ? `${fails} failed` : ""}{fails && flags.length - fails ? ", " : ""}{flags.length - fails ? `${flags.length - fails} warnings` : ""}</span> : <span className="text-xs text-emerald-700">{s.attachments.length ? "clean" : "no files"}</span>}</td>
                   <td><StatusBadge status={s.status} /></td>

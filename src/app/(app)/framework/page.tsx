@@ -56,11 +56,11 @@ export default async function FrameworkPage() {
       {manage && (
         <div className="mt-6 grid gap-6">
           <section className="card p-4">
-            <h2 className="mb-3 text-sm font-semibold">Add parameter</h2>
+            <h2 className="mb-3 text-2xl">Add parameter</h2>
             <ParamForm groups={groups} fields={[...fields]} />
           </section>
           <section className="card p-4">
-            <h2 className="mb-3 text-sm font-semibold">Add or update group</h2>
+            <h2 className="mb-3 text-2xl">Add or update group</h2>
             <form action={saveGroup} className="grid grid-cols-2 gap-3 md:grid-cols-5">
               <input name="key" className="input" placeholder="key e.g. social" required />
               <input name="name" className="input" placeholder="Name" required />

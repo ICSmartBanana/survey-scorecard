@@ -8,7 +8,8 @@ import { db } from "../db";
 import { getObject } from "../storage";
 import { allQuestions, type TemplateDefinition } from "../types";
 import { normalize } from "./readers";
-import { extract } from "./extractor";
+import { extract, type DictionaryEntry } from "./extractor";
+import { convert } from "../units";
 import { verify } from "./verify";
 
 export async function processAttachment(attachmentId: string) {
@@ -29,19 +30,31 @@ export async function processAttachment(attachmentId: string) {
       await db.attachment.update({ where: { id: att.id }, data: { status: "EXTRACTED", agent: doc.agent, summary: doc.text.slice(0, 280) || "Stored (no extraction schema).", checks: [] } });
       return;
     }
-    const result = await extract(doc, schema, sub.vendor.name, { start: sub.periodStart, end: sub.periodEnd });
+    // Enrich the schema from the org's data dictionary: units + synonyms of the questions each field fills.
+    const dictionary: DictionaryEntry[] = (await db.fieldDefinition.findMany({ where: { orgId: sub.orgId } })).map((d) => ({ key: d.key, label: d.label, unit: d.unit, synonyms: (d.synonyms as string[]) ?? [] }));
+    const byKey = new Map(dictionary.map((d) => [d.key, d]));
+    const questions = allQuestions(def);
+    const enriched = {
+      ...schema,
+      fields: schema.fields.map((f) => {
+        const q = f.prefill ? questions.find((x) => x.key === f.prefill) : undefined;
+        const d = byKey.get(q?.field ?? q?.key ?? f.key);
+        return { ...f, unit: f.unit ?? q?.unit ?? d?.unit ?? undefined, synonyms: [...new Set([...(f.synonyms ?? []), ...(d?.synonyms ?? []), ...(d ? [d.label] : [])])] };
+      }),
+    };
+    const result = await extract(doc, enriched, sub.vendor?.name ?? "the respondent", { start: sub.periodStart, end: sub.periodEnd }, dictionary);
 
     const dups = await db.attachment.findMany({
       where: { sha256: att.sha256, id: { not: att.id }, submission: { orgId: sub.orgId } },
       include: { submission: { include: { vendor: true } } },
     });
     const prevSub = await db.submission.findFirst({
-      where: { campaignId: sub.campaignId, vendorId: sub.vendorId, periodEnd: { lt: sub.periodStart } },
+      where: sub.vendorId ? { campaignId: sub.campaignId, vendorId: sub.vendorId, periodEnd: { lt: sub.periodStart } } : { id: "__none__" },
       orderBy: { periodEnd: "desc" },
     });
     const { checks, needsReview } = verify({
-      result, schema, vendorName: sub.vendor.name, period: { start: sub.periodStart, end: sub.periodEnd },
-      duplicateOf: dups.filter((d) => d.submissionId !== sub.id).map((d) => ({ submissionId: d.submissionId, periodKey: d.submission.periodKey, vendorName: d.submission.vendor.name })),
+      result, schema: enriched, vendorName: sub.vendor?.name ?? "", period: { start: sub.periodStart, end: sub.periodEnd },
+      duplicateOf: dups.filter((d) => d.submissionId !== sub.id).map((d) => ({ submissionId: d.submissionId, periodKey: d.submission.periodKey, vendorName: d.submission.vendor?.name ?? "a public respondent" })),
       previous: (prevSub?.answers as Record<string, unknown>) ?? {},
     });
 
@@ -70,6 +83,26 @@ export async function processAttachment(attachmentId: string) {
       changes.push({ submissionId: sub.id, questionKey: f.prefill, oldValue: (existing ?? null) as Prisma.InputJsonValue, newValue: got.value as Prisma.InputJsonValue, source: "ai" });
       answers[f.prefill] = got.value;
       meta[f.prefill] = { source: "ai", attachmentId: att.id, filename: att.filename, confidence: got.confidence, evidence: got.evidence } as never;
+    }
+    // Beyond the schema: discovered facts whose dictionary field matches an unanswered question fill it too.
+    for (const d of result.discovered ?? []) {
+      if (!d.suggestedField) continue;
+      const q = questions.find((x) => (x.field ?? x.key) === d.suggestedField && x.answeredBy !== "org" && ["number", "text", "date", "slider"].includes(x.type));
+      if (!q) continue;
+      const existing = answers[q.key];
+      if (existing !== undefined && existing !== null && existing !== "") continue;
+      let value: unknown = d.value;
+      if (q.type === "number" || q.type === "slider") {
+        const n = Number(String(d.value).replace(/,/g, "").match(/-?\d+(?:\.\d+)?/)?.[0]);
+        if (!Number.isFinite(n)) continue;
+        const target = q.unit ?? byKey.get(d.suggestedField)?.unit;
+        const c = target && d.unit ? convert(n, d.unit, target) : n;
+        if (c === null) continue;
+        value = c;
+      }
+      changes.push({ submissionId: sub.id, questionKey: q.key, oldValue: (existing ?? null) as Prisma.InputJsonValue, newValue: value as Prisma.InputJsonValue, source: "ai" });
+      answers[q.key] = value;
+      meta[q.key] = { source: "ai", attachmentId: att.id, filename: att.filename, confidence: 0.6, evidence: d.evidence, discovered: true } as never;
     }
     await db.$transaction([
       db.submission.update({ where: { id: sub.id }, data: { answers: answers as Prisma.InputJsonValue, answerMeta: meta as Prisma.InputJsonValue, status: fresh.status === "PENDING" ? "IN_PROGRESS" : fresh.status } }),

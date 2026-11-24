@@ -22,7 +22,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
       {manage && (
         <div className="mb-6 grid gap-4 lg:grid-cols-2">
           <form action={createVendor} className="card grid grid-cols-2 gap-3 p-4">
-            <div className="col-span-2 text-sm font-semibold">Add a vendor</div>
+            <div className="font-hand col-span-2 text-2xl">Add a vendor</div>
             <input name="name" className="input col-span-2" placeholder="Vendor name" required />
             <input name="code" className="input" placeholder="Vendor code (optional)" />
             <input name="category" className="input" placeholder="Category" />

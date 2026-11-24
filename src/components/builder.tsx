@@ -8,12 +8,15 @@ const TYPE_LABEL: Record<QuestionType, string> = {
   text: "Short text", textarea: "Long text", number: "Number", email: "Email", url: "URL", date: "Date", daterange: "Date range",
   select: "Dropdown", radio: "Single choice", checkbox: "Multiple choice", boolean: "Yes / no toggle", rating: "Rating 1–5",
   file: "File upload (docs, images, video)", computed: "Calculated (formula)",
+  matrix: "Matrix / Likert grid", ranking: "Ranking", slider: "Slider", nps: "Net Promoter Score (0–10)", time: "Time",
 };
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "").slice(0, 40);
 
 export function Builder(p: {
   templateId: string; initialName: string; initialDescription: string; initial: TemplateDefinition;
   versions: { version: number; published: boolean; createdAt: string }[]; readOnly: boolean;
+  library?: { from: string; question: Question }[];
+  dictionary?: { key: string; label: string; unit?: string | null }[];
 }) {
   const [def, setDef] = useState<TemplateDefinition>(() => structuredClone(p.initial));
   const [name, setName] = useState(p.initialName);
@@ -25,6 +28,9 @@ export function Builder(p: {
 
   const update = (fn: (d: TemplateDefinition) => void) => setDef((d) => { const c = structuredClone(d); fn(c); return c; });
   const allKeys = def.sections.flatMap((s) => s.questions.map((q) => q.key));
+  const uniqueKey = (base: string) => { let k = slug(base) || "q"; let n = 2; while (allKeys.includes(k)) k = `${slug(base)}_${n++}`; return k; };
+  const [libOpen, setLibOpen] = useState<number | null>(null);
+  const [libQ, setLibQ] = useState("");
 
   const save = (publish: boolean) => start(async () => {
     const r = await saveTemplate(p.templateId, name, description, def, publish);
@@ -66,6 +72,12 @@ export function Builder(p: {
 
       {tab === "build" && (
         <fieldset disabled={p.readOnly} className="space-y-6">
+          <section className="card flex flex-wrap items-center gap-x-6 gap-y-2 p-4 text-sm">
+            <span className="font-hand text-2xl">Survey settings</span>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!def.settings?.paged} onChange={(e) => update((d) => { d.settings = { ...d.settings, paged: e.target.checked }; })} /> One section per page</label>
+            <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!def.settings?.showProgress} onChange={(e) => update((d) => { d.settings = { ...d.settings, showProgress: e.target.checked }; })} /> Progress bar</label>
+            <input value={def.settings?.thankYou ?? ""} onChange={(e) => update((d) => { d.settings = { ...d.settings, thankYou: e.target.value || undefined }; })} className="input min-w-64 flex-1 py-1 text-xs" placeholder="Thank-you message shown after submitting" />
+          </section>
           {def.sections.map((s, si) => (
             <section key={s.id} className="card p-4">
               <div className="mb-3 flex items-start gap-2">
@@ -80,16 +92,32 @@ export function Builder(p: {
                   <QuestionEditor key={qi} q={q} allKeys={allKeys}
                     onChange={(nq) => update((d) => { d.sections[si].questions[qi] = nq; })}
                     onRemove={() => update((d) => { d.sections[si].questions.splice(qi, 1); })}
-                    onMove={(dir) => update((d) => { const a = d.sections[si].questions; const j = qi + dir; if (j < 0 || j >= a.length) return; [a[qi], a[j]] = [a[j], a[qi]]; })} />
+                    onMove={(dir) => update((d) => { const a = d.sections[si].questions; const j = qi + dir; if (j < 0 || j >= a.length) return; [a[qi], a[j]] = [a[j], a[qi]]; })}
+                    onDuplicate={() => update((d) => { d.sections[si].questions.splice(qi + 1, 0, { ...structuredClone(q), key: uniqueKey(q.key) }); })}
+                    dictionary={p.dictionary ?? []} />
                 ))}
               </div>
-              <button className="btn-secondary btn-sm mt-3" onClick={() => update((d) => { const n = d.sections[si].questions.length + 1; let k = `${slug(s.title) || "q"}_${n}`; while (allKeys.includes(k)) k += "_"; d.sections[si].questions.push({ key: k, label: "New question", type: "text" }); })}>+ Add question</button>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button className="btn-secondary btn-sm" onClick={() => update((d) => { d.sections[si].questions.push({ key: uniqueKey(`${s.title}_${d.sections[si].questions.length + 1}`), label: "New question", type: "text" }); })}>+ Add question</button>
+                {(p.library?.length ?? 0) > 0 && <button className="btn-secondary btn-sm" onClick={() => setLibOpen(libOpen === si ? null : si)}>+ From question library</button>}
+              </div>
+              {libOpen === si && (
+                <div className="mt-2 rounded-xl border border-line bg-white p-3">
+                  <input value={libQ} onChange={(e) => setLibQ(e.target.value)} className="input mb-2 py-1 text-xs" placeholder="Search questions used in your other templates…" />
+                  <ul className="max-h-60 space-y-1 overflow-y-auto text-sm">
+                    {p.library!.filter((l) => !libQ || l.question.label.toLowerCase().includes(libQ.toLowerCase())).slice(0, 60).map((l, i) => (
+                      <li key={i} className="flex items-center justify-between gap-2"><span>{l.question.label} <span className="text-xs text-stone-400">· {TYPE_LABEL[l.question.type]} · {l.from}</span></span>
+                        <button className="btn-secondary btn-sm" onClick={() => update((d) => { d.sections[si].questions.push({ ...structuredClone(l.question), key: uniqueKey(l.question.key) }); })}>Add</button></li>
+                    ))}
+                  </ul>
+                </div>
+              )}
             </section>
           ))}
           <button className="btn-secondary" onClick={() => update((d) => { d.sections.push({ id: `s${Date.now()}`, title: `Section ${d.sections.length + 1}`, questions: [] }); })}>+ Add section</button>
 
           <section className="card p-4">
-            <h3 className="text-sm font-semibold">Calculated metrics</h3>
+            <h3 className="text-2xl">Calculated metrics</h3>
             <p className="mb-3 text-xs text-stone-500">Derived values available to the rating framework, e.g. <code>renewable_kwh / electricity_kwh * 100</code>. Metrics can reference each other; <code>prev.x</code> is last period&apos;s value.</p>
             {def.metrics.map((m, mi) => (
               <div key={mi} className="mb-2 grid grid-cols-12 gap-2">
@@ -107,9 +135,9 @@ export function Builder(p: {
   );
 }
 
-function QuestionEditor({ q, allKeys, onChange, onRemove, onMove }: { q: Question; allKeys: string[]; onChange: (q: Question) => void; onRemove: () => void; onMove: (d: -1 | 1) => void }) {
+function QuestionEditor({ q, allKeys, onChange, onRemove, onMove, onDuplicate, dictionary }: { q: Question; allKeys: string[]; onChange: (q: Question) => void; onRemove: () => void; onMove: (d: -1 | 1) => void; onDuplicate: () => void; dictionary: { key: string; label: string; unit?: string | null }[] }) {
   const set = (patch: Partial<Question>) => onChange({ ...q, ...patch });
-  const hasOptions = ["select", "radio", "checkbox"].includes(q.type);
+  const hasOptions = ["select", "radio", "checkbox", "ranking", "matrix"].includes(q.type);
   return (
     <div className="rounded-xl border border-line p-3">
       <div className="grid grid-cols-12 gap-2">
@@ -127,21 +155,44 @@ function QuestionEditor({ q, allKeys, onChange, onRemove, onMove }: { q: Questio
         <label className="flex items-center gap-1"><input type="checkbox" checked={!!q.required} onChange={(e) => set({ required: e.target.checked || undefined })} /> Required</label>
         <input value={q.help ?? ""} onChange={(e) => set({ help: e.target.value || undefined })} className="input w-64 py-1 text-xs" placeholder="Help text" />
         <input value={q.showIf ?? ""} onChange={(e) => set({ showIf: e.target.value || undefined })} className="input w-56 py-1 font-mono text-xs" placeholder="Show if… e.g. has_policy == 'yes'" />
-        {(q.type === "number" || q.type === "rating") && <>
+        {(q.type === "number" || q.type === "rating" || q.type === "slider") && <>
           <input type="number" value={q.min ?? ""} onChange={(e) => set({ min: e.target.value === "" ? undefined : Number(e.target.value) })} className="input w-20 py-1 text-xs" placeholder="min" />
           <input type="number" value={q.max ?? ""} onChange={(e) => set({ max: e.target.value === "" ? undefined : Number(e.target.value) })} className="input w-20 py-1 text-xs" placeholder="max" />
           <input value={q.unit ?? ""} onChange={(e) => set({ unit: e.target.value || undefined })} className="input w-20 py-1 text-xs" placeholder="unit" />
+          {q.type === "slider" && <input type="number" value={q.step ?? ""} onChange={(e) => set({ step: e.target.value === "" ? undefined : Number(e.target.value) })} className="input w-20 py-1 text-xs" placeholder="step" />}
         </>}
+        {["radio", "select", "checkbox"].includes(q.type) && <label className="flex items-center gap-1"><input type="checkbox" checked={!!q.allowOther} onChange={(e) => set({ allowOther: e.target.checked || undefined })} /> “Other” option</label>}
+        {hasOptions && q.type !== "matrix" && <label className="flex items-center gap-1"><input type="checkbox" checked={!!q.randomize} onChange={(e) => set({ randomize: e.target.checked || undefined })} /> Randomize order</label>}
         {q.type === "computed" && <input value={q.expression ?? ""} onChange={(e) => set({ expression: e.target.value })} className="input w-80 py-1 font-mono text-xs" placeholder="formula, e.g. a + b" />}
         {q.type === "file" && <>
           <input value={(q.accept ?? []).join(", ")} onChange={(e) => set({ accept: e.target.value.split(",").map((s) => s.trim().replace(/^\./, "")).filter(Boolean) })} className="input w-56 py-1 text-xs" placeholder="pdf, jpg, docx, mp4" />
           <label className="flex items-center gap-1"><input type="checkbox" checked={!!q.multiple} onChange={(e) => set({ multiple: e.target.checked || undefined })} /> Multiple files</label>
         </>}
-        <button className="ml-auto text-xs text-red-600 hover:underline" onClick={onRemove}>Delete</button>
+        <button className="ml-auto text-xs text-stone-500 hover:underline" onClick={onDuplicate}>Duplicate</button>
+        <button className="text-xs text-red-600 hover:underline" onClick={onRemove}>Delete</button>
       </div>
+      <div className="mt-2 flex flex-wrap items-center gap-3 text-xs">
+        <label className="flex items-center gap-1.5">Answered by
+          <select value={q.answeredBy ?? "vendor"} onChange={(e) => set({ answeredBy: e.target.value === "org" ? "org" : undefined })} className="input w-56 py-1 text-xs">
+            <option value="vendor">The vendor / respondent</option><option value="org">Our connected systems (auto-filled)</option>
+          </select></label>
+        {dictionary.length > 0 && <label className="flex items-center gap-1.5">Data field
+          <select value={q.field ?? ""} onChange={(e) => set({ field: e.target.value || undefined })} className="input w-56 py-1 text-xs">
+            <option value="">(same as key)</option>{dictionary.map((f) => <option key={f.key} value={f.key}>{f.label}{f.unit ? ` (${f.unit})` : ""}</option>)}
+          </select></label>}
+        {q.answeredBy === "org" && <input value={q.sourceHint ?? ""} onChange={(e) => set({ sourceHint: e.target.value || undefined })} className="input w-80 py-1 text-xs" placeholder="Hint for the data agent, e.g. “QMS: accepted parts this quarter”" />}
+      </div>
+      {q.type === "matrix" && (
+        <div className="mt-2">
+          <label className="label">Rows (statements) — one per line: <code>value | label</code></label>
+          <textarea rows={Math.max(2, q.rows?.length ?? 2)} className="input font-mono text-xs"
+            defaultValue={(q.rows ?? []).map((o) => [o.value, o.label].join(" | ")).join("\n")}
+            onBlur={(e) => set({ rows: e.target.value.split("\n").map((l) => l.split("|").map((s) => s.trim())).filter((p) => p[0]).map(([value, label]) => ({ value: slug(value) || value, label: label || value })) })} />
+        </div>
+      )}
       {hasOptions && (
         <div className="mt-2">
-          <label className="label">Options — one per line: <code>value | label | score</code> (score optional, used by <code>score({q.key})</code>)</label>
+          <label className="label">{q.type === "matrix" ? "Columns (scale)" : "Options"} — one per line: <code>value | label | score</code> (score optional, used by <code>score({q.key})</code>)</label>
           <textarea rows={Math.max(2, q.options?.length ?? 2)} className="input font-mono text-xs"
             defaultValue={(q.options ?? []).map((o) => [o.value, o.label, o.score].filter((x) => x !== undefined).join(" | ")).join("\n")}
             onBlur={(e) => set({ options: e.target.value.split("\n").map((l) => l.split("|").map((s) => s.trim())).filter((p) => p[0]).map(([value, label, score]) => ({ value: slug(value) || value, label: label || value, ...(score !== undefined && score !== "" ? { score: Number(score) } : {}) })) })} />

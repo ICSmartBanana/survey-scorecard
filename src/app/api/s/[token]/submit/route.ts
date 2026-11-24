@@ -4,7 +4,7 @@ import { accessByToken } from "@/lib/survey-access";
 import { validateAnswers } from "@/lib/validate-template";
 import { sendEmail, templates } from "@/lib/email";
 import { audit } from "@/lib/audit";
-import type { TemplateDefinition } from "@/lib/types";
+import { respondentLabel, type TemplateDefinition } from "@/lib/types";
 
 export async function POST(_: NextRequest, ctx: { params: Promise<{ token: string }> }) {
   const a = await accessByToken((await ctx.params).token);
@@ -19,7 +19,7 @@ export async function POST(_: NextRequest, ctx: { params: Promise<{ token: strin
   await db.submission.update({ where: { id: a.sub.id }, data: { status: "SUBMITTED", submittedAt: new Date() } });
   await audit(a.sub.orgId, a.actorId, "submission.submitted", "Submission", a.sub.id);
   const reviewers = await db.user.findMany({ where: { orgId: a.sub.orgId, active: true, vendorId: null, role: { in: ["OWNER", "ADMIN", "MANAGER", "REVIEWER"] } } });
-  const t = templates.submitted({ vendor: a.sub.vendor.name, campaign: a.sub.campaign.name, period: a.sub.periodKey, id: a.sub.id });
+  const t = templates.submitted({ vendor: respondentLabel(a.sub), campaign: a.sub.campaign.name, period: a.sub.periodKey, id: a.sub.id });
   for (const r of reviewers) await sendEmail(a.sub.orgId, r.email, "submitted", t.subject, t.body);
   return NextResponse.json({ ok: true });
 }

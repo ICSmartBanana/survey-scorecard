@@ -1,6 +1,6 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { allQuestions, type Question, type TemplateDefinition } from "@/lib/types";
+import { allQuestions, OTHER, type Option, type Question, type TemplateDefinition } from "@/lib/types";
 import { isVisible } from "@/lib/validate-template";
 import { evaluate } from "@/lib/formula";
 
@@ -15,6 +15,7 @@ export function SurveyForm(p: {
   mode: "preview" | "live"; token?: string; definition: TemplateDefinition;
   initialAnswers: Record<string, unknown>; initialMeta: Meta; attachments: AttachmentView[];
   readOnly?: boolean; canSubmit?: boolean; status?: string;
+  orgName?: string; seed?: string;
 }) {
   const [answers, setAnswers] = useState<Record<string, unknown>>(p.initialAnswers);
   const [meta, setMeta] = useState<Meta>(p.initialMeta);
@@ -27,6 +28,8 @@ export function SurveyForm(p: {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inflight = useRef<Promise<unknown> | null>(null);
   const live = p.mode === "live" && p.token;
+  const [page, setPage] = useState(0);
+  const settings = p.definition.settings ?? {};
   const ro = !!p.readOnly || submitted;
 
   const flush = useCallback(async () => {
@@ -111,9 +114,18 @@ export function SurveyForm(p: {
     await flush();
     const r = await fetch(`/api/s/${p.token}/submit`, { method: "POST" });
     const body = await r.json();
-    if (!r.ok) { setErrors(body.errors ?? {}); setSubmitMsg(body.error ?? "Please fix the highlighted questions."); return; }
+    if (!r.ok) {
+      setErrors(body.errors ?? {});
+      setSubmitMsg(body.error ?? "Please fix the highlighted questions.");
+      const first = Object.keys(body.errors ?? {})[0];
+      if (first && settings.paged) {
+        const idx = p.definition.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers))).findIndex((sec) => sec.questions.some((q) => q.key === first));
+        if (idx >= 0) setPage(idx);
+      }
+      return;
+    }
     setSubmitted(true);
-    setSubmitMsg("Submitted. Thank you — the requesting team has been notified.");
+    setSubmitMsg(settings.thankYou?.trim() || "Submitted. Thank you — the requesting team has been notified.");
   };
 
   const extractionQs = allQuestions(p.definition).filter((q) => q.type === "file" && q.extraction && isVisible(q, answers));
@@ -133,36 +145,63 @@ export function SurveyForm(p: {
         </section>
       )}
 
-      {p.definition.sections.map((s) => {
-        const qs = s.questions.filter((q) => isVisible(q, answers));
-        if (!qs.length) return null;
+      {(() => {
+        const visibleSections = p.definition.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers)));
+        const paged = !!settings.paged && visibleSections.length > 1;
+        const current = Math.min(page, Math.max(0, visibleSections.length - 1));
+        const shown = paged ? [visibleSections[current]] : visibleSections;
+        const vendorQs = visibleSections.flatMap((sec) => sec.questions).filter((q) => isVisible(q, answers) && q.answeredBy !== "org" && q.type !== "computed");
+        const done = vendorQs.filter((q) => q.type === "file" ? attsFor(q.key).length > 0 : !isEmptyAnswer(answers[q.key])).length;
         return (
-          <section key={s.id} className="card p-4 md:p-6">
-            <h2 className="text-3xl">{s.title}</h2>
-            {s.description && <p className="mt-1 text-sm text-stone-500">{s.description}</p>}
-            <div className="mt-4 space-y-5">
-              {qs.map((q) => (
-                <div key={q.key} id={`q-${q.key}`}>
-                  <label className="mb-1 block text-sm font-medium">{q.label}{q.required && <span className="text-red-600"> *</span>}{q.unit && <span className="font-normal text-stone-500"> ({q.unit})</span>}</label>
-                  {q.help && <p className="mb-1.5 text-xs text-stone-500">{q.help}</p>}
-                  {q.type === "file" ? (
-                    <div className="space-y-2">
-                      {!ro && <input type="file" multiple={q.multiple} accept={q.accept?.map((a) => `.${a}`).join(",")} onChange={(e) => { upload(q, e.target.files); e.target.value = ""; }} className="block text-sm" />}
-                      {attsFor(q.key).map((a) => <AttachmentCard key={a.id} a={a} token={p.token} onRemove={ro ? undefined : () => removeAtt(a.id)} />)}
-                    </div>
-                  ) : (
-                    <Field q={q} value={answers[q.key]} onChange={(v) => setAnswer(q.key, v)} readOnly={ro} answers={answers} />
-                  )}
-                  {meta[q.key]?.source === "ai" && (
-                    <p className="mt-1 text-xs text-brand-700">✦ Pre-filled from {meta[q.key].filename ?? "your document"}{meta[q.key].confidence !== undefined && ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}% confidence`}{meta[q.key].evidence && <span className="text-stone-500"> · “{meta[q.key].evidence}”</span>}</p>
-                  )}
-                  {errors[q.key] && <p className="mt-1 text-xs text-red-700">{errors[q.key]}</p>}
-                </div>
-              ))}
-            </div>
-          </section>
+          <>
+            {settings.showProgress && vendorQs.length > 0 && (
+              <div className="card p-3">
+                <div className="mb-1 flex justify-between text-xs text-stone-500"><span>{paged ? `Page ${current + 1} of ${visibleSections.length}` : "Progress"}</span><span>{done} of {vendorQs.length} answered</span></div>
+                <div className="h-2 overflow-hidden rounded-full bg-stone-100"><div className="h-full rounded-full bg-brand-500 transition-all" style={{ width: `${Math.round((done / vendorQs.length) * 100)}%` }} /></div>
+              </div>
+            )}
+            {shown.map((s) => {
+              const qs = s.questions.filter((q) => isVisible(q, answers));
+              return (
+                <section key={s.id} className="card p-4 md:p-6">
+                  <h2 className="text-3xl">{s.title}</h2>
+                  {s.description && <p className="mt-1 text-sm text-stone-500">{pipe(s.description, p.definition, answers)}</p>}
+                  <div className="mt-4 space-y-5">
+                    {qs.map((q) => (
+                      <div key={q.key} id={`q-${q.key}`}>
+                        <label className="mb-1 block text-sm font-semibold">{pipe(q.label, p.definition, answers)}{q.required && q.answeredBy !== "org" && <span className="text-red-600"> *</span>}{q.unit && <span className="font-normal text-stone-500"> ({q.unit})</span>}</label>
+                        {q.help && <p className="mb-1.5 text-xs text-stone-500">{pipe(q.help, p.definition, answers)}</p>}
+                        {q.answeredBy === "org" ? (
+                          <div className="rounded-xl border border-dashed border-line bg-sky/40 px-3 py-2 text-sm">
+                            {isEmptyAnswer(answers[q.key]) ? <span className="text-stone-500">Provided by {p.orgName ?? "the requesting company"}&apos;s systems</span> : <><span className="font-semibold">{displayValue(q, answers[q.key])}</span> <span className="text-xs text-stone-500">· from {p.orgName ?? "the requesting company"}&apos;s systems</span></>}
+                          </div>
+                        ) : q.type === "file" ? (
+                          <div className="space-y-2">
+                            {!ro && <input type="file" multiple={q.multiple} accept={q.accept?.map((a) => `.${a}`).join(",")} onChange={(e) => { upload(q, e.target.files); e.target.value = ""; }} className="block text-sm" />}
+                            {attsFor(q.key).map((a) => <AttachmentCard key={a.id} a={a} token={p.token} onRemove={ro ? undefined : () => removeAtt(a.id)} />)}
+                          </div>
+                        ) : (
+                          <Field q={q} value={answers[q.key]} other={answers[`${q.key}__other`]} onOther={(v) => setAnswer(`${q.key}__other`, v)} onChange={(v) => setAnswer(q.key, v)} readOnly={ro} answers={answers} seed={p.seed ?? p.token ?? "preview"} />
+                        )}
+                        {meta[q.key]?.source === "ai" && (
+                          <p className="mt-1 text-xs text-brand-700">✦ Pre-filled from {meta[q.key].filename ?? "your document"}{meta[q.key].confidence !== undefined && ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}% confidence`}{meta[q.key].evidence && <span className="text-stone-500"> · “{meta[q.key].evidence}”</span>}</p>
+                        )}
+                        {errors[q.key] && <p className="mt-1 text-xs text-red-700">{errors[q.key]}</p>}
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              );
+            })}
+            {paged && (
+              <div className="flex justify-between">
+                <button className="btn-secondary" disabled={current === 0} onClick={() => { setPage(current - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Back</button>
+                {current < visibleSections.length - 1 && <button className="btn-primary" onClick={() => { setPage(current + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Next →</button>}
+              </div>
+            )}
+          </>
         );
-      })}
+      })()}
 
       {p.mode === "live" && (
         <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/90 px-4 py-3 backdrop-blur">
@@ -224,26 +263,103 @@ export function AttachmentCard({ a, token, onRemove, href }: { a: AttachmentView
   );
 }
 
-function Field({ q, value, onChange, readOnly, answers }: { q: Question; value: unknown; onChange: (v: unknown) => void; readOnly: boolean; answers: Record<string, unknown> }) {
+function isEmptyAnswer(v: unknown) {
+  return v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0) || (typeof v === "object" && !Array.isArray(v) && Object.keys(v as object).length === 0);
+}
+
+function displayValue(q: Question, v: unknown): string {
+  if (isEmptyAnswer(v)) return "—";
+  const label = (x: unknown) => q.options?.find((o) => o.value === x)?.label ?? String(x);
+  if (q.type === "boolean") return v ? "Yes" : "No";
+  if (q.type === "checkbox" || q.type === "ranking") return (v as unknown[]).map(label).join(", ");
+  if (q.type === "radio" || q.type === "select") return label(v);
+  if (q.type === "matrix") return Object.entries(v as Record<string, string>).map(([r, c]) => `${q.rows?.find((x) => x.value === r)?.label ?? r}: ${label(c)}`).join("; ");
+  if (q.type === "daterange") { const r = v as { start?: string; end?: string }; return `${r.start ?? "?"} → ${r.end ?? "?"}`; }
+  return String(v) + (q.unit ? ` ${q.unit}` : "");
+}
+
+/** Piping: {{question_key}} in labels/help is replaced by that answer. */
+function pipe(text: string, def: TemplateDefinition, answers: Record<string, unknown>) {
+  if (!text.includes("{{")) return text;
+  return text.replace(/\{\{\s*([a-z][a-z0-9_]*)\s*\}\}/g, (_, k: string) => {
+    const q = allQuestions(def).find((x) => x.key === k);
+    const v = answers[k];
+    return q && !isEmptyAnswer(v) ? displayValue(q, v) : "…";
+  });
+}
+
+/** Stable per-respondent shuffle so options don't jump around between renders. */
+function shuffled(opts: Option[], seed: string): Option[] {
+  let h = 2166136261;
+  for (const c of seed) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+  const a = [...opts];
+  for (let i = a.length - 1; i > 0; i--) { h = Math.imul(h ^ i, 16777619); const j = Math.abs(h) % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+
+function Field({ q, value, onChange, readOnly, answers, other, onOther, seed }: { q: Question; value: unknown; onChange: (v: unknown) => void; readOnly: boolean; answers: Record<string, unknown>; other?: unknown; onOther?: (v: string) => void; seed: string }) {
   const str = value === undefined || value === null ? "" : String(value);
+  const opts = q.options ? (q.randomize ? shuffled(q.options, seed + q.key) : q.options) : [];
+  const otherBox = (on: boolean) => q.allowOther && on && (
+    <input className="input mt-2 max-w-sm" placeholder="Please specify" value={String(other ?? "")} onChange={(e) => onOther?.(e.target.value)} disabled={readOnly} />
+  );
   switch (q.type) {
-    case "textarea": return <textarea className="input" rows={4} value={str} onChange={(e) => onChange(e.target.value)} disabled={readOnly} />;
-    case "number": return <input className="input max-w-xs" type="number" step="any" min={q.min} max={q.max} value={str} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} disabled={readOnly} />;
-    case "email": case "url": case "date": return <input className="input max-w-sm" type={q.type} value={str} onChange={(e) => onChange(e.target.value)} disabled={readOnly} />;
+    case "textarea": return <textarea className="input" rows={4} placeholder={q.placeholder} value={str} onChange={(e) => onChange(e.target.value)} disabled={readOnly} />;
+    case "number": return <input className="input max-w-xs" type="number" step="any" min={q.min} max={q.max} placeholder={q.placeholder} value={str} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} disabled={readOnly} />;
+    case "email": case "url": case "date": case "time": return <input className="input max-w-sm" type={q.type} placeholder={q.placeholder} value={str} onChange={(e) => onChange(e.target.value)} disabled={readOnly} />;
     case "daterange": {
       const r = (value as { start?: string; end?: string }) ?? {};
-      return <div className="flex items-center gap-2"><input type="date" className="input max-w-[11rem]" value={r.start ?? ""} onChange={(e) => onChange({ ...r, start: e.target.value })} disabled={readOnly} /><span className="text-stone-400">to</span><input type="date" className="input max-w-[11rem]" value={r.end ?? ""} onChange={(e) => onChange({ ...r, end: e.target.value })} disabled={readOnly} /></div>;
+      return <div className="flex flex-wrap items-center gap-2"><input type="date" className="input max-w-[11rem]" value={r.start ?? ""} onChange={(e) => onChange({ ...r, start: e.target.value })} disabled={readOnly} /><span className="text-stone-400">to</span><input type="date" className="input max-w-[11rem]" value={r.end ?? ""} onChange={(e) => onChange({ ...r, end: e.target.value })} disabled={readOnly} /></div>;
     }
-    case "select": return <select className="input max-w-sm" value={str} onChange={(e) => onChange(e.target.value || null)} disabled={readOnly}><option value="">Select…</option>{q.options?.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}</select>;
-    case "radio": return <div className="flex flex-wrap gap-4">{q.options?.map((o) => <label key={o.value} className="flex items-center gap-1.5 text-sm"><input type="radio" name={q.key} checked={value === o.value} onChange={() => onChange(o.value)} disabled={readOnly} />{o.label}</label>)}</div>;
+    case "select": return <div><select className="input max-w-sm" value={str} onChange={(e) => onChange(e.target.value || null)} disabled={readOnly}><option value="">Select…</option>{opts.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}{q.allowOther && <option value={OTHER}>Other…</option>}</select>{otherBox(value === OTHER)}</div>;
+    case "radio": return <div><div className="flex flex-wrap gap-x-5 gap-y-2">{opts.map((o) => <label key={o.value} className="flex items-center gap-1.5 text-sm"><input type="radio" name={q.key} checked={value === o.value} onChange={() => onChange(o.value)} disabled={readOnly} />{o.label}</label>)}{q.allowOther && <label className="flex items-center gap-1.5 text-sm"><input type="radio" name={q.key} checked={value === OTHER} onChange={() => onChange(OTHER)} disabled={readOnly} />Other</label>}</div>{otherBox(value === OTHER)}</div>;
     case "checkbox": {
       const arr = Array.isArray(value) ? (value as string[]) : [];
-      return <div className="flex flex-wrap gap-4">{q.options?.map((o) => <label key={o.value} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={arr.includes(o.value)} onChange={(e) => onChange(e.target.checked ? [...arr, o.value] : arr.filter((x) => x !== o.value))} disabled={readOnly} />{o.label}</label>)}</div>;
+      const toggle = (v: string, on: boolean) => onChange(on ? [...arr, v] : arr.filter((x) => x !== v));
+      return <div><div className="flex flex-wrap gap-x-5 gap-y-2">{opts.map((o) => <label key={o.value} className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={arr.includes(o.value)} onChange={(e) => toggle(o.value, e.target.checked)} disabled={readOnly} />{o.label}</label>)}{q.allowOther && <label className="flex items-center gap-1.5 text-sm"><input type="checkbox" checked={arr.includes(OTHER)} onChange={(e) => toggle(OTHER, e.target.checked)} disabled={readOnly} />Other</label>}</div>{otherBox(arr.includes(OTHER))}</div>;
     }
     case "boolean": return <div className="flex gap-4">{[["Yes", true], ["No", false]].map(([l, v]) => <label key={String(l)} className="flex items-center gap-1.5 text-sm"><input type="radio" name={q.key} checked={value === v} onChange={() => onChange(v)} disabled={readOnly} />{String(l)}</label>)}</div>;
-    case "rating": return <div className="flex gap-1">{[1, 2, 3, 4, 5].map((n) => <button type="button" key={n} disabled={readOnly} onClick={() => onChange(n)} className={`h-9 w-9 rounded-xl border text-sm ${Number(value) === n ? "border-brand-600 bg-brand-600 text-white" : "border-stone-300 bg-white"}`}>{n}</button>)}</div>;
+    case "rating": {
+      const max = q.max ?? 5;
+      return <div className="flex flex-wrap gap-1">{Array.from({ length: max }, (_, i) => i + 1).map((n) => <button type="button" key={n} disabled={readOnly} onClick={() => onChange(n)} aria-label={`${n} of ${max}`} className={`h-9 w-9 rounded-full border text-lg ${Number(value) >= n ? "border-amber-300 bg-butter text-amber-700" : "border-line bg-white text-stone-300"}`}>★</button>)}</div>;
+    }
+    case "nps": return (
+      <div>
+        <div className="flex flex-wrap gap-1">{Array.from({ length: 11 }, (_, n) => n).map((n) => <button type="button" key={n} disabled={readOnly} onClick={() => onChange(n)} className={`h-9 w-9 rounded-xl border text-sm font-semibold ${Number(value) === n && str !== "" ? (n >= 9 ? "border-emerald-500 bg-mint text-emerald-800" : n >= 7 ? "border-amber-400 bg-butter text-amber-800" : "border-rose-300 bg-rose-100 text-rose-800") : "border-line bg-white"}`}>{n}</button>)}</div>
+        <div className="mt-1 flex max-w-[30rem] justify-between text-xs text-stone-500"><span>Not at all likely</span><span>Extremely likely</span></div>
+      </div>
+    );
+    case "slider": {
+      const min = q.min ?? 0, max = q.max ?? 100;
+      return <div className="flex max-w-md items-center gap-3"><input type="range" min={min} max={max} step={q.step ?? 1} value={str === "" ? min : Number(value)} onChange={(e) => onChange(Number(e.target.value))} disabled={readOnly} className="flex-1 accent-[#4f7a64]" /><span className="w-16 text-right text-sm font-semibold tabular-nums">{str === "" ? "—" : `${value}${q.unit ? ` ${q.unit}` : ""}`}</span></div>;
+    }
+    case "matrix": {
+      const m = (value && typeof value === "object" ? value : {}) as Record<string, string>;
+      return (
+        <div className="overflow-x-auto"><table className="w-full text-sm">
+          <thead><tr><th /> {opts.map((o) => <th key={o.value} className="px-2 pb-1 text-center text-xs font-semibold text-stone-500">{o.label}</th>)}</tr></thead>
+          <tbody>{(q.rows ?? []).map((r) => (
+            <tr key={r.value} className="border-t border-line/60"><td className="py-2 pr-3">{r.label}</td>
+              {opts.map((o) => <td key={o.value} className="text-center"><input type="radio" aria-label={`${r.label}: ${o.label}`} name={`${q.key}-${r.value}`} checked={m[r.value] === o.value} onChange={() => onChange({ ...m, [r.value]: o.value })} disabled={readOnly} /></td>)}</tr>
+          ))}</tbody>
+        </table></div>
+      );
+    }
+    case "ranking": {
+      const order = Array.isArray(value) && (value as string[]).length === opts.length ? (value as string[]) : opts.map((o) => o.value);
+      const move = (i: number, d: number) => { const a = [...order]; const j = i + d; if (j < 0 || j >= a.length) return; [a[i], a[j]] = [a[j], a[i]]; onChange(a); };
+      return (
+        <ol className="max-w-md space-y-1.5">{order.map((v, i) => (
+          <li key={v} className="flex items-center gap-2 rounded-xl border border-line bg-white px-3 py-2 text-sm">
+            <span className="font-hand w-6 text-xl text-brand-600">{i + 1}</span><span className="flex-1">{q.options?.find((o) => o.value === v)?.label ?? v}</span>
+            {!readOnly && <><button type="button" className="btn-secondary btn-sm" onClick={() => move(i, -1)} aria-label="Move up">↑</button><button type="button" className="btn-secondary btn-sm" onClick={() => move(i, 1)} aria-label="Move down">↓</button></>}
+          </li>))}
+          {!Array.isArray(value) && !readOnly && <li className="text-xs text-stone-500">Reorder with the arrows, then <button type="button" className="underline" onClick={() => onChange(order)}>confirm this order</button>.</li>}
+        </ol>
+      );
+    }
     case "computed": return <ComputedValue q={q} answers={answers} />;
-    default: return <input className="input" value={str} onChange={(e) => onChange(e.target.value)} disabled={readOnly} />;
+    default: return <input className="input" placeholder={q.placeholder} value={str} onChange={(e) => onChange(e.target.value)} disabled={readOnly} />;
   }
 }
 

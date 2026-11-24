@@ -25,8 +25,9 @@ export const STARTER_TEMPLATE: TemplateDefinition = {
             verification: { periodField: "billing_period_end", entityField: "account_name", rules: [{ expression: "kwh > 0", message: "Units consumed must be greater than zero." }], maxChangePct: 40 },
           },
         },
-        { key: "electricity_kwh", label: "Electricity consumed", type: "number", unit: "kWh", required: true, min: 0 },
-        { key: "renewable_kwh", label: "Of which renewable", type: "number", unit: "kWh", min: 0 },
+        { key: "electricity_kwh", label: "Electricity consumed", type: "number", unit: "kWh", required: true, min: 0, field: "electricity_kwh" },
+        { key: "renewable_kwh", label: "Of which renewable", type: "number", unit: "kWh", min: 0, field: "renewable_kwh" },
+        { key: "contract_demand", label: "Contract demand / sanctioned load", type: "number", unit: "kVA", min: 0, field: "contract_demand_kva", help: "Usually printed on the bill — we'll pick it up." },
         { key: "substation", label: "Substation / feeder", type: "text" },
         { key: "diesel_litres", label: "Diesel used (generators, vehicles)", type: "number", unit: "litres", min: 0 },
       ],
@@ -106,6 +107,7 @@ export const STARTER_PARAMS = [
 ];
 
 export async function seedStarterFramework(orgId: string) {
+  await seedDictionary(orgId);
   const ids: Record<string, string> = {};
   for (const g of STARTER_GROUPS) {
     const r = await db.parameterGroup.create({ data: { orgId, key: g.key, name: g.name, weight: g.weight, parentId: g.parent ? ids[g.parent] : null } });
@@ -117,4 +119,33 @@ export async function seedStarterFramework(orgId: string) {
   const t = await db.template.create({ data: { orgId, name: "Monthly ESG & performance", description: "Energy, safety, certifications and delivery KPIs with AI bill extraction." } });
   await db.templateVersion.create({ data: { templateId: t.id, version: 1, definition: STARTER_TEMPLATE as unknown as Prisma.InputJsonValue, published: true } });
   return t;
+}
+
+/** Starter data dictionary: canonical fields with the many names they appear under. */
+export const STARTER_FIELDS: { key: string; label: string; unit?: string; dataType?: string; description?: string; synonyms: string[] }[] = [
+  { key: "electricity_kwh", label: "Electricity consumption", unit: "kWh", synonyms: ["units consumed", "energy consumed", "energy used", "kwh billed", "consumption", "energy charges units", "net units", "billed units"] },
+  { key: "renewable_kwh", label: "Renewable electricity", unit: "kWh", synonyms: ["green energy units", "green power", "solar units", "renewable energy", "open access green units"] },
+  { key: "contract_demand_kva", label: "Contract demand", unit: "kVA", synonyms: ["sanctioned load", "contracted demand", "connected load"] },
+  { key: "max_demand_kva", label: "Maximum demand", unit: "kVA", synonyms: ["recorded maximum demand", "md", "peak demand"] },
+  { key: "diesel_litres", label: "Diesel consumption", unit: "litres", synonyms: ["hsd", "diesel used", "dg fuel"] },
+  { key: "water_m3", label: "Water consumption", unit: "m3", synonyms: ["water used", "water drawn", "kl consumed"] },
+  { key: "employees", label: "Headcount", unit: undefined, synonyms: ["number of employees", "workforce", "fte", "staff strength"] },
+  { key: "parts_contracted", label: "Parts contracted", synonyms: ["contracted quantity", "po quantity", "ordered quantity"] },
+  { key: "parts_delivered", label: "Parts delivered", synonyms: ["delivered quantity", "received quantity", "grn quantity", "supplied quantity"] },
+  { key: "parts_accepted", label: "Parts accepted", synonyms: ["accepted quantity", "passed inspection", "ok parts", "qc passed"] },
+  { key: "parts_rejected", label: "Parts rejected", synonyms: ["rejected quantity", "ng parts", "defective parts", "qc failed"] },
+  { key: "on_time_delivery_pct", label: "On-time delivery", unit: "%", synonyms: ["otd", "otif", "on time in full", "delivery performance"] },
+  { key: "audit_score", label: "Supplier audit score", synonyms: ["audit rating", "assessment score"] },
+  { key: "open_capa", label: "Open corrective actions", synonyms: ["open capas", "open ncrs", "open 8d"] },
+  { key: "responsiveness_rating", label: "Responsiveness rating", synonyms: ["responsiveness", "communication rating"] },
+];
+
+export async function seedDictionary(orgId: string) {
+  for (const f of STARTER_FIELDS) {
+    await db.fieldDefinition.upsert({
+      where: { orgId_key: { orgId, key: f.key } },
+      create: { orgId, key: f.key, label: f.label, unit: f.unit ?? null, dataType: f.dataType ?? "number", description: f.description ?? null, synonyms: f.synonyms },
+      update: {},
+    });
+  }
 }

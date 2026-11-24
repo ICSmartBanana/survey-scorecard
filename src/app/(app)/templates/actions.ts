@@ -7,7 +7,7 @@ import { requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { validateTemplate } from "@/lib/validate-template";
 import { importQuestionnaire } from "@/lib/agents/template-import";
-import { STARTER_TEMPLATE } from "@/lib/starter";
+import { GALLERY } from "@/lib/gallery";
 import type { TemplateDefinition } from "@/lib/types";
 
 const BLANK: TemplateDefinition = { sections: [{ id: "s1", title: "Section 1", questions: [{ key: "question_1", label: "Your first question", type: "text" }] }], metrics: [] };
@@ -15,8 +15,9 @@ const BLANK: TemplateDefinition = { sections: [{ id: "s1", title: "Section 1", q
 export async function createTemplate(form: FormData) {
   const u = await requireUser("framework.manage");
   const name = String(form.get("name") || "Untitled template");
-  const def = form.get("starter") === "on" ? STARTER_TEMPLATE : BLANK;
-  const t = await db.template.create({ data: { orgId: u.orgId, name } });
+  const g = GALLERY.find((x) => x.key === String(form.get("gallery")));
+  const def = g?.definition ?? BLANK;
+  const t = await db.template.create({ data: { orgId: u.orgId, name, description: g?.definition ? g.description : null } });
   await db.templateVersion.create({ data: { templateId: t.id, version: 1, definition: def as unknown as Prisma.InputJsonValue } });
   await audit(u.orgId, u.id, "template.created", "Template", t.id);
   redirect(`/templates/${t.id}`);

@@ -7,6 +7,7 @@ import { audit } from "@/lib/audit";
 import { scoreSubmission } from "@/lib/score-service";
 import { sendEmail, templates } from "@/lib/email";
 import { processAttachment } from "@/lib/agents/pipeline";
+import { runDataSync } from "@/lib/agents/data-agent";
 import { allQuestions, type TemplateDefinition } from "@/lib/types";
 
 async function load(id: string) {
@@ -22,7 +23,7 @@ export async function approve(form: FormData) {
   await scoreSubmission(s.id);
   await audit(u.orgId, u.id, "submission.approved", "Submission", s.id);
   const t = templates.approved({ org: u.org.name, campaign: s.campaign.name, period: s.periodKey });
-  for (const e of vendorEmails(s.vendor.users)) await sendEmail(u.orgId, e, "approved", t.subject, t.body);
+  for (const e of vendorEmails(s.vendor?.users ?? [])) await sendEmail(u.orgId, e, "approved", t.subject, t.body);
   revalidatePath(`/reviews/${s.id}`);
 }
 
@@ -32,7 +33,7 @@ export async function requestChanges(form: FormData) {
   await db.submission.update({ where: { id: s.id }, data: { status: "CHANGES_REQUESTED", reviewedAt: new Date(), reviewedById: u.id, reviewNote: note } });
   await audit(u.orgId, u.id, "submission.changes_requested", "Submission", s.id, { note });
   const t = templates.changesRequested({ org: u.org.name, campaign: s.campaign.name, period: s.periodKey, note, token: s.accessToken });
-  for (const e of vendorEmails(s.vendor.users)) await sendEmail(u.orgId, e, "changes_requested", t.subject, t.body);
+  for (const e of vendorEmails(s.vendor?.users ?? [])) await sendEmail(u.orgId, e, "changes_requested", t.subject, t.body);
   revalidatePath(`/reviews/${s.id}`);
 }
 
@@ -78,5 +79,12 @@ export async function rescore(form: FormData) {
   const { u, s } = await load(String(form.get("id")));
   await scoreSubmission(s.id);
   await audit(u.orgId, u.id, "submission.rescored", "Submission", s.id);
+  revalidatePath(`/reviews/${s.id}`);
+}
+
+export async function syncFromSystems(form: FormData) {
+  const { u, s } = await load(String(form.get("id")));
+  await runDataSync(s.id, { actorId: u.id, includeVendorQuestions: form.get("includeVendor") === "on" });
+  if (s.status === "APPROVED") await scoreSubmission(s.id);
   revalidatePath(`/reviews/${s.id}`);
 }

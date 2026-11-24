@@ -9,6 +9,8 @@ export async function scoreSubmission(submissionId: string) {
     where: { id: submissionId },
     include: { campaign: { include: { templateVersion: true } } },
   });
+  if (!sub.vendorId) return null; // public anonymous responses aren't vendor-rated
+  const vendorId = sub.vendorId;
   const [params, groups] = await Promise.all([
     db.parameter.findMany({ where: { orgId: sub.orgId }, include: { group: true } }),
     db.parameterGroup.findMany({ where: { orgId: sub.orgId }, include: { parent: true } }),
@@ -17,7 +19,7 @@ export async function scoreSubmission(submissionId: string) {
 
   // Only score parameters whose inputs exist in this template (so one framework can span many templates).
   const prev = await db.scoreResult.findFirst({
-    where: { vendorId: sub.vendorId, periodEnd: { lt: sub.periodEnd }, submission: { campaignId: sub.campaignId } },
+    where: { vendorId, periodEnd: { lt: sub.periodEnd }, submission: { campaignId: sub.campaignId } },
     orderBy: { periodEnd: "desc" },
   });
   const prevCtx = prev ? { ...(prev.metrics as Record<string, unknown>), ...Object.fromEntries(Object.entries(prev.parameters as Record<string, { raw: number }>).map(([k, v]) => [k, v.raw])) } : {};
@@ -33,7 +35,7 @@ export async function scoreSubmission(submissionId: string) {
   });
 
   const data = {
-    orgId: sub.orgId, vendorId: sub.vendorId, periodKey: sub.periodKey, periodEnd: sub.periodEnd,
+    orgId: sub.orgId, vendorId, periodKey: sub.periodKey, periodEnd: sub.periodEnd,
     metrics: out.metrics as Prisma.InputJsonValue, parameters: out.parameters as Prisma.InputJsonValue,
     groups: out.groups as Prisma.InputJsonValue, total: out.total ?? 0, grade: out.grade, computedAt: new Date(),
   };
