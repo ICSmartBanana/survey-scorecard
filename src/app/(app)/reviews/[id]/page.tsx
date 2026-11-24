@@ -7,7 +7,7 @@ import { isVisible } from "@/lib/validate-template";
 import { respondentLabel, type Question, type TemplateDefinition } from "@/lib/types";
 import { PageHeader, StatusBadge, GradeBadge, fmtDate } from "@/components/ui";
 import { AttachmentCard } from "@/components/survey-form";
-import { attachmentView } from "@/lib/survey-access";
+import { reviewerAttachmentView } from "@/lib/survey-access";
 import { mapDiscovered, addDiscoveredAsField } from "../../fields/actions";
 import type { Discovered } from "@/lib/agents/extractor";
 import { approve, requestChanges, editAnswer, reviewAttachment, reprocessAttachment, rescore, syncFromSystems } from "../actions";
@@ -81,7 +81,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                         <div className="mt-2 space-y-2">
                           {s.attachments.filter((a) => a.questionKey === q.key).map((a) => (
                             <div key={a.id}>
-                              <AttachmentCard a={attachmentView(a)} href={`/api/files/${a.id}`} />
+                              <AttachmentCard a={reviewerAttachmentView(a)} href={`/api/files/${a.id}`} />
                               {review && (
                                 <div className="mt-1 flex items-center gap-2 text-xs">
                                   <span className="text-stone-500">Evidence review:</span><StatusBadge status={a.reviewStatus} />

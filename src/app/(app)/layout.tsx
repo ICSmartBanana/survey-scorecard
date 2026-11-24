@@ -23,7 +23,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-white/55 backdrop-blur-md md:flex">
+      <aside className="print:hidden sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-white/55 backdrop-blur-md md:flex">
         <div className="px-5 py-5">
           <Link href="/dashboard" className="font-hand text-3xl font-bold text-brand-700">Assay</Link>
           <div className="mt-0.5 truncate text-xs text-stone-500">{user.org.name}</div>
@@ -38,7 +38,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between border-b border-line bg-white/70 px-4 py-3 backdrop-blur md:hidden">
+        <div className="flex items-center justify-between border-b border-line bg-white/70 px-4 py-3 backdrop-blur md:hidden print:hidden">
           <Link href="/dashboard" className="font-hand text-2xl font-bold text-brand-700">Assay</Link>
           <details className="relative">
             <summary className="btn-secondary btn-sm list-none">Menu</summary>
@@ -47,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             </div>
           </details>
         </div>
-        <main className="mx-auto max-w-6xl px-4 py-8 md:px-8">{children}</main>
+        <main className="mx-auto max-w-6xl px-4 py-8 md:px-8 print:max-w-none print:p-0">{children}</main>
       </div>
     </div>
   );
