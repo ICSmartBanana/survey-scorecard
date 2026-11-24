@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { db } from "@/lib/db";
 import { accessByToken, attachmentView } from "@/lib/survey-access";
 import { SurveyForm } from "@/components/survey-form";
 import { StatusBadge, fmtDate } from "@/components/ui";
@@ -8,6 +9,10 @@ export default async function SurveyPage({ params }: { params: Promise<{ token: 
   const a = await accessByToken((await params).token);
   if (!a) notFound();
   const { sub } = a;
+  // The supplier's own active connected systems (only offered to people who can fill this survey).
+  const vendorSystems = a.canFill && sub.vendorId
+    ? (await db.connector.findMany({ where: { orgId: sub.orgId, vendorId: sub.vendorId, status: "ACTIVE" }, select: { name: true }, orderBy: { createdAt: "asc" } })).map((c) => c.name)
+    : [];
   return (
     <div className="min-h-screen">
       <header className="border-b border-line bg-white/60 backdrop-blur">
@@ -26,7 +31,7 @@ export default async function SurveyPage({ params }: { params: Promise<{ token: 
           mode="live" token={sub.accessToken} status={sub.status}
           definition={sub.campaign.templateVersion.definition as unknown as TemplateDefinition}
           initialAnswers={sub.answers as Record<string, unknown>} initialMeta={sub.answerMeta as never}
-          attachments={sub.attachments.map(attachmentView)} readOnly={!a.canFill} canSubmit={a.canSubmit}
+          attachments={sub.attachments.map(attachmentView)} readOnly={!a.canFill} canSubmit={a.canSubmit} orgName={sub.org.name} vendorSystems={vendorSystems}
         />
         <p className="mt-8 text-center text-xs text-stone-400">Powered by Assay · your documents are only shared with {sub.org.name}</p>
       </main>

@@ -10,9 +10,10 @@ import { AttachmentCard } from "@/components/survey-form";
 import { attachmentView } from "@/lib/survey-access";
 import { mapDiscovered, addDiscoveredAsField } from "../../fields/actions";
 import type { Discovered } from "@/lib/agents/extractor";
+import { crossChecks, crossCheckTolerance, describeCrossCheck } from "@/lib/crosscheck";
 import { approve, requestChanges, editAnswer, reviewAttachment, reprocessAttachment, rescore, syncFromSystems } from "../actions";
 
-type Meta = Record<string, { source: string; filename?: string; confidence?: number; connector?: string; evidence?: string }>;
+type Meta = Record<string, { source: string; filename?: string; confidence?: number; connector?: string; connectorName?: string; owner?: string; evidence?: string }>;
 const SRC: Record<string, string> = { ai: "bg-brand-100 text-brand-700", vendor: "bg-stone-100 text-stone-600", reviewer: "bg-violet-100 text-violet-800", connector: "bg-sky text-sky-800" };
 
 function show(q: Question, v: unknown) {
@@ -41,6 +42,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
   const dictionary = await db.fieldDefinition.findMany({ where: { orgId: user.orgId }, orderBy: { label: "asc" }, select: { key: true, label: true } });
   const params2 = s.score?.parameters as Record<string, { name: string; raw: number | null; score: number | null }> | undefined;
   const metrics = s.score?.metrics as Record<string, number | null> | undefined;
+  const checks = crossChecks(def, answers, meta, crossCheckTolerance(user.org.settings));
+  const failedChecks = checks.filter((c) => !c.ok);
 
   return (
     <>
@@ -74,7 +77,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                     <div key={q.key} className="px-4 py-3">
                       <div className="flex flex-wrap items-start justify-between gap-2">
                         <div className="text-sm text-stone-600">{q.label}{q.unit && ` (${q.unit})`}</div>
-                        {meta[q.key] && <span title={meta[q.key].evidence ?? ""} className={`badge ${SRC[meta[q.key].source] ?? ""}`}>{meta[q.key].source === "ai" ? `AI · ${meta[q.key].filename ?? "document"}${meta[q.key].confidence !== undefined ? ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}%` : ""}` : meta[q.key].source === "connector" ? `⇄ ${meta[q.key].connector}` : meta[q.key].source}</span>}
+                        {meta[q.key] && <span title={meta[q.key].evidence ?? ""} className={`badge ${SRC[meta[q.key].source] ?? ""}`}>{meta[q.key].source === "ai" ? `AI · ${meta[q.key].filename ?? "document"}${meta[q.key].confidence !== undefined ? ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}%` : ""}` : meta[q.key].source === "connector" ? `⇄ ${meta[q.key].connector}${meta[q.key].owner === "vendor" ? " (supplier's system)" : ""}` : meta[q.key].source}</span>}
                         {!meta[q.key] && q.answeredBy === "org" && <span className="badge bg-sky/60 text-sky-800">from our systems</span>}
                       </div>
                       {q.type === "file" ? (
@@ -140,6 +143,18 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
         </div>
 
         <aside className="space-y-6">
+          {checks.length > 0 && (
+            <section className={`card p-4 ${failedChecks.length ? "border-red-200" : ""}`} id="cross-checks">
+              <h2 className="font-hand text-2xl">Cross-checks</h2>
+              <p className="mb-2 text-xs text-stone-500">Supplier-reported figures vs. our systems for the same data field · tolerance ±{checks[0].tolerancePct}%</p>
+              <ul className="space-y-2 text-sm">{checks.map((c) => (
+                <li key={c.vendorKey + c.orgKey} className={`rounded-xl border p-2 ${c.ok ? "border-line" : "border-red-200 bg-rose-50"}`}>
+                  <div className="flex items-start justify-between gap-2"><b>{c.orgLabel}</b><span className={`badge ${c.ok ? "bg-mint text-emerald-800" : "bg-red-100 text-red-800"}`}>{c.ok ? "match" : "mismatch"}</span></div>
+                  <div className={c.ok ? "text-stone-600" : "text-red-800"}>{describeCrossCheck(c, `${user.org.name}'s systems`)}</div>
+                </li>))}
+              </ul>
+            </section>
+          )}
           <section className="card p-4">
             <h2 className="font-hand text-2xl">Score</h2>
             {s.score ? (

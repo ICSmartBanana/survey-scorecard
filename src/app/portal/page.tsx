@@ -30,9 +30,11 @@ async function inviteColleague(form: FormData) {
 
 export default async function Portal() {
   const u = await requireVendorUser();
-  const [subs, team] = await Promise.all([
+  const manageSystems = can(u.role, "vendor.integrations.manage");
+  const [subs, team, systems] = await Promise.all([
     db.submission.findMany({ where: { vendorId: u.vendorId, orgId: u.orgId }, orderBy: { periodEnd: "desc" }, include: { campaign: true, score: true } }),
     db.user.findMany({ where: { vendorId: u.vendorId }, orderBy: { name: "asc" } }),
+    manageSystems ? db.connector.findMany({ where: { orgId: u.orgId, vendorId: u.vendorId }, select: { name: true, status: true } }) : Promise.resolve([]),
   ]);
   const open = subs.filter((s) => ["PENDING", "IN_PROGRESS", "CHANGES_REQUESTED"].includes(s.status));
   return (
@@ -54,6 +56,15 @@ export default async function Portal() {
             {!open.length && <li className="px-4 py-6 text-sm text-stone-500">You&apos;re all caught up.</li>}
           </ul>
         </section>
+        {manageSystems && (
+          <section className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div>
+              <h2 className="font-hand text-2xl">Connected systems</h2>
+              <p className="text-sm text-stone-500">{systems.length ? `${systems.filter((x) => x.status === "ACTIVE").length} active: ${systems.map((x) => x.name).join(", ")} — fill your answers from them in one click.` : "Connect your ERP or other systems to fill your answers in one click."}</p>
+            </div>
+            <Link href="/portal/connectors" className="btn-secondary btn-sm">Manage connected systems</Link>
+          </section>
+        )}
         <section className="card">
           <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">History</h2>
           <table className="table"><thead><tr><th>Survey</th><th>Period</th><th>Status</th><th>Rating</th></tr></thead>

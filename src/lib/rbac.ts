@@ -4,7 +4,7 @@ export type Permission =
   | "org.manage" | "users.manage" | "sso.manage"
   | "vendors.manage" | "framework.manage" | "campaigns.manage"
   | "submissions.review" | "data.view" | "audit.view" | "integrations.manage"
-  | "vendor.users.manage" | "vendor.fill" | "vendor.submit" | "vendor.view";
+  | "vendor.users.manage" | "vendor.integrations.manage" | "vendor.fill" | "vendor.submit" | "vendor.view";
 
 const INTERNAL_VIEW: Permission[] = ["data.view"];
 const MATRIX: Record<Role, Permission[]> = {
@@ -13,7 +13,7 @@ const MATRIX: Record<Role, Permission[]> = {
   MANAGER: ["vendors.manage", "framework.manage", "campaigns.manage", "submissions.review", "data.view"],
   REVIEWER: ["submissions.review", "data.view"],
   VIEWER: INTERNAL_VIEW,
-  VENDOR_ADMIN: ["vendor.users.manage", "vendor.fill", "vendor.submit", "vendor.view"],
+  VENDOR_ADMIN: ["vendor.users.manage", "vendor.integrations.manage", "vendor.fill", "vendor.submit", "vendor.view"],
   VENDOR_CONTRIBUTOR: ["vendor.fill", "vendor.view"],
   VENDOR_VIEWER: ["vendor.view"],
 };

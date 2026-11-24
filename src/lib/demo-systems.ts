@@ -3,11 +3,12 @@
  *  - Acme Quality System (REST, API key or OAuth2)   /api/demo/qms/...
  *  - Acme Vendor Management (MCP server)             /api/demo/mcp
  *  - Procurement Assistant (A2A agent)               /api/demo/agent
+ *  - Northwind ERP (a supplier's own system, API key) /api/demo/erp/...
  * Data is deterministic per supplier code + period, so results are stable and testable.
  */
 import crypto from "node:crypto";
 
-export const DEMO = { apiKey: "demo-qms-key", clientId: "demo-client", clientSecret: "demo-secret", mcpToken: "demo-vms-token" };
+export const DEMO = { apiKey: "demo-qms-key", clientId: "demo-client", clientSecret: "demo-secret", mcpToken: "demo-vms-token", erpApiKey: "demo-erp-key" };
 export const DEMO_SUPPLIERS: Record<string, string> = { "NW-102": "Northwind Castings", "ZP-221": "Zenith Plastics", "KL-310": "Kaveri Logistics", "BP-415": "Bluepeak Electronics" };
 
 function rng(seed: string) {
@@ -30,6 +31,27 @@ export function qmsQuality(code: string, from: string, to: string) {
     ppap: { status: acceptRate > 0.97 ? "approved" : acceptRate > 0.94 ? "interim" : "rejected", last_submission: to },
     ncr_count: Math.round((1 - acceptRate) * 400),
   };
+}
+
+/**
+ * Demo supplier ERP: the supplier's own view of the same deliveries. Usually close to our QMS, but
+ * deterministic per supplier + period it sometimes disagrees enough to trip a cross-check.
+ */
+export function erpKpis(code: string, from: string, to: string) {
+  const q = qmsQuality(code, from, to);
+  const r = rng(`erp|${code}|${from}|${to}`);
+  const bigGap = r() < 0.35; // supplier counts differently (e.g. ship date vs receipt date)
+  const otd = Math.min(100, q.on_time_delivery_pct + (bigGap ? 8 + r() * 6 : (r() - 0.3) * 3));
+  const shipped = Math.round(q.parts.delivered * (1 + (r() < 0.25 ? 0.12 + r() * 0.05 : (r() - 0.5) * 0.03)));
+  return {
+    supplier: { code, name: DEMO_SUPPLIERS[code] ?? "Unknown supplier" }, customer: "Acme", period: { from, to },
+    deliveries: { order_lines: Math.round(shipped / 40), parts_shipped: shipped, on_time_pct: +otd.toFixed(1) },
+    open_orders: Math.round(r() * 30),
+  };
+}
+
+export function erpAuthorized(req: { headers: Headers }) {
+  return req.headers.get("x-api-key") === DEMO.erpApiKey;
 }
 
 export function vmsScorecard(code: string, from?: string, to?: string) {
