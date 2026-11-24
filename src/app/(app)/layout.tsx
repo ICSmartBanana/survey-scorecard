@@ -21,26 +21,26 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ];
   return (
     <div className="flex min-h-screen">
-      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-zinc-200 bg-white md:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-white/55 backdrop-blur-md md:flex">
         <div className="px-5 py-5">
-          <Link href="/dashboard" className="text-lg font-semibold tracking-tight">Assay</Link>
-          <div className="mt-0.5 truncate text-xs text-zinc-500">{user.org.name}</div>
+          <Link href="/dashboard" className="font-hand text-3xl font-bold text-brand-700">Assay</Link>
+          <div className="mt-0.5 truncate text-xs text-stone-500">{user.org.name}</div>
         </div>
         <nav className="flex-1 space-y-0.5 px-3">
           {nav.filter((n) => n.show).map((n) => <NavLink key={n.href} href={n.href}>{n.label}</NavLink>)}
         </nav>
-        <div className="border-t border-zinc-200 p-4 text-sm">
+        <div className="border-t border-line p-4 text-sm">
           <div className="truncate font-medium">{user.name}</div>
-          <div className="truncate text-xs text-zinc-500">{user.email} · {ROLE_LABELS[user.role as Role]}</div>
-          <form action="/api/auth/logout" method="post"><button className="mt-2 text-xs text-zinc-500 underline">Sign out</button></form>
+          <div className="truncate text-xs text-stone-500">{user.email} · {ROLE_LABELS[user.role as Role]}</div>
+          <form action="/api/auth/logout" method="post"><button className="mt-2 text-xs text-stone-500 underline">Sign out</button></form>
         </div>
       </aside>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:hidden">
-          <Link href="/dashboard" className="font-semibold">Assay</Link>
+        <div className="flex items-center justify-between border-b border-line bg-white/70 px-4 py-3 backdrop-blur md:hidden">
+          <Link href="/dashboard" className="font-hand text-2xl font-bold text-brand-700">Assay</Link>
           <details className="relative">
             <summary className="btn-secondary btn-sm list-none">Menu</summary>
-            <div className="absolute right-0 z-10 mt-1 w-56 rounded-md border border-zinc-200 bg-white p-2 shadow-lg">
+            <div className="absolute right-0 z-10 mt-1 w-56 rounded-2xl border border-line bg-white p-2 shadow-lg">
               {nav.filter((n) => n.show).map((n) => <NavLink key={n.href} href={n.href}>{n.label}</NavLink>)}
             </div>
           </details>

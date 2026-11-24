@@ -30,14 +30,14 @@ export default async function FrameworkPage() {
   const childrenOf = (id: string) => groups.filter((g) => g.parentId === id);
   const renderGroup = (g: (typeof groups)[number], depth: number): React.ReactNode => (
     <div key={g.id} style={{ marginLeft: depth * 20 }} className="mb-3">
-      <div className="flex items-center justify-between rounded-md bg-zinc-50 px-3 py-2">
-        <div><span className="font-medium">{g.name}</span> <span className="text-xs text-zinc-500">({g.key}) · weight {g.weight}</span></div>
+      <div className="flex items-center justify-between rounded-xl bg-stone-50 px-3 py-2">
+        <div><span className="font-medium">{g.name}</span> <span className="text-xs text-stone-500">({g.key}) · weight {g.weight}</span></div>
         {manage && <form action={deleteGroup}><input type="hidden" name="id" value={g.id} /><button className="text-xs text-red-600 hover:underline">remove</button></form>}
       </div>
       {params.filter((p) => p.groupId === g.id).map((p) => (
-        <details key={p.id} className="ml-5 border-l border-zinc-200 pl-3">
-          <summary className="cursor-pointer py-1.5 text-sm"><span className="font-medium">{p.name}</span> <span className="text-xs text-zinc-500">· w{p.weight} · <code>{p.expression}</code> · {describe(p.scoring as unknown as Scoring)}</span></summary>
-          {manage && <div className="my-2 rounded-md border border-zinc-200 p-3"><ParamForm groups={groups} fields={[...fields]} init={{ ...p, scoring: p.scoring as Record<string, unknown> }} />
+        <details key={p.id} className="ml-5 border-l border-line pl-3">
+          <summary className="cursor-pointer py-1.5 text-sm"><span className="font-medium">{p.name}</span> <span className="text-xs text-stone-500">· w{p.weight} · <code>{p.expression}</code> · {describe(p.scoring as unknown as Scoring)}</span></summary>
+          {manage && <div className="my-2 rounded-xl border border-line p-3"><ParamForm groups={groups} fields={[...fields]} init={{ ...p, scoring: p.scoring as Record<string, unknown> }} />
             <form action={deleteParameter} className="mt-2"><input type="hidden" name="id" value={p.id} /><button className="text-xs text-red-600 hover:underline">Delete parameter</button></form></div>}
         </details>
       ))}
@@ -51,7 +51,7 @@ export default async function FrameworkPage() {
       <section className="card p-4">
         {roots.map((g) => renderGroup(g, 0))}
         {ungrouped.length > 0 && <div className="mt-2 text-sm"><div className="font-medium">Top-level parameters</div>{ungrouped.map((p) => <div key={p.id} className="ml-4 py-1">{p.name} <code className="text-xs">{p.expression}</code></div>)}</div>}
-        {!groups.length && !params.length && <p className="text-sm text-zinc-500">No parameters yet.</p>}
+        {!groups.length && !params.length && <p className="text-sm text-stone-500">No parameters yet.</p>}
       </section>
       {manage && (
         <div className="mt-6 grid gap-6">
@@ -71,7 +71,7 @@ export default async function FrameworkPage() {
           </section>
         </div>
       )}
-      {fields.size > 0 && <p className="mt-6 text-xs text-zinc-500">Fields available in your templates: {[...fields].sort().map((f) => <code key={f} className="mr-1.5">{f}</code>)}</p>}
+      {fields.size > 0 && <p className="mt-6 text-xs text-stone-500">Fields available in your templates: {[...fields].sort().map((f) => <code key={f} className="mr-1.5">{f}</code>)}</p>}
     </>
   );
 }

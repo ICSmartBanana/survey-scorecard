@@ -1,18 +1,36 @@
 import Link from "next/link";
 import { LoginForm } from "./form";
+import { seedDemo, DEMO_PASSWORD } from "@/lib/demo-seed";
+
+const demo = () => process.env.DEMO_MODE === "1";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ org?: string; error?: string }> }) {
   const sp = await searchParams;
+  // Public demo: create the sample organization the first time anyone opens it.
+  if (demo() && (sp.org ?? "acme") === "acme") await seedDemo({ reset: false });
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-sm">
-        <Link href="/" className="mb-8 block text-center text-xl font-semibold tracking-tight">Assay</Link>
+        <Link href="/" className="font-hand mb-6 block text-center text-5xl font-bold text-brand-700">Assay</Link>
         <div className="card p-6">
-          <h1 className="mb-4 text-lg font-semibold">Sign in to your organization</h1>
+          <h1 className="mb-4 text-3xl">Sign in to your organization</h1>
           {sp.error && <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{sp.error.replace(/_/g, " ")}</p>}
           <LoginForm defaultOrg={sp.org ?? ""} />
         </div>
-        <p className="mt-4 text-center text-sm text-zinc-500">New here? <Link href="/signup" className="text-brand-700 underline">Create an organization</Link></p>
+        {demo() && (
+          <div className="card mt-4 p-4 text-sm text-stone-600">
+            <div className="font-hand text-2xl text-ink">Try the demo</div>
+            <p className="mt-1">Organization <code>acme</code>, password <code>{DEMO_PASSWORD}</code></p>
+            <ul className="mt-2 space-y-0.5 text-xs">
+              <li><code>owner@acme.test</code> — owner, sees everything</li>
+              <li><code>reviewer@acme.test</code> — reviews vendor submissions</li>
+              <li><code>cfo@acme.test</code> — read-only viewer</li>
+              <li><code>admin@northwind.test</code> — vendor admin (supplier portal)</li>
+              <li><code>data@bluepeak.test</code> — vendor contributor (can fill, not submit)</li>
+            </ul>
+          </div>
+        )}
+        <p className="mt-4 text-center text-sm text-stone-500">New here? <Link href="/signup" className="text-brand-700 underline">Create an organization</Link></p>
       </div>
     </main>
   );

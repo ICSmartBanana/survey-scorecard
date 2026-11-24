@@ -10,12 +10,12 @@ export default async function SurveyPage({ params }: { params: Promise<{ token: 
   const { sub } = a;
   return (
     <div className="min-h-screen">
-      <header className="border-b border-zinc-200 bg-white">
+      <header className="border-b border-line bg-white/60 backdrop-blur">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-4">
           <div>
-            <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{sub.org.name} requests</div>
-            <h1 className="text-xl font-semibold">{sub.campaign.name}</h1>
-            <div className="text-sm text-zinc-500">{sub.vendor.name} · period {sub.periodKey} ({fmtDate(sub.periodStart)} – {fmtDate(sub.periodEnd)}) · due {fmtDate(sub.dueDate)}</div>
+            <div className="text-xs font-bold uppercase tracking-wide text-stone-500">{sub.org.name} requests</div>
+            <h1 className="text-4xl leading-tight">{sub.campaign.name}</h1>
+            <div className="text-sm text-stone-500">{sub.vendor.name} · period {sub.periodKey} ({fmtDate(sub.periodStart)} – {fmtDate(sub.periodEnd)}) · due {fmtDate(sub.dueDate)}</div>
           </div>
           <StatusBadge status={sub.status} />
         </div>
@@ -28,7 +28,7 @@ export default async function SurveyPage({ params }: { params: Promise<{ token: 
           initialAnswers={sub.answers as Record<string, unknown>} initialMeta={sub.answerMeta as never}
           attachments={sub.attachments.map(attachmentView)} readOnly={!a.canFill} canSubmit={a.canSubmit}
         />
-        <p className="mt-8 text-center text-xs text-zinc-400">Powered by Assay · your documents are only shared with {sub.org.name}</p>
+        <p className="mt-8 text-center text-xs text-stone-400">Powered by Assay · your documents are only shared with {sub.org.name}</p>
       </main>
     </div>
   );

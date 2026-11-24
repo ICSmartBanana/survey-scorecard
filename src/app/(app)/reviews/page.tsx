@@ -16,7 +16,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <PageHeader title="Review queue" subtitle="AI has read every attachment; items with flags need a human look." />
-      <div className="mb-4 flex gap-1">{TABS.map(([k, l]) => <Link key={k} href={`/reviews?status=${k}`} className={`rounded-md px-3 py-1.5 text-sm ${status === k ? "bg-brand-600 text-white" : "bg-white text-zinc-700 hover:bg-zinc-100"}`}>{l}</Link>)}</div>
+      <div className="mb-4 flex gap-1">{TABS.map(([k, l]) => <Link key={k} href={`/reviews?status=${k}`} className={`rounded-xl px-3 py-1.5 text-sm ${status === k ? "bg-brand-600 text-white" : "bg-white text-stone-700 hover:bg-stone-100"}`}>{l}</Link>)}</div>
       {subs.length ? (
         <div className="card overflow-x-auto">
           <table className="table">

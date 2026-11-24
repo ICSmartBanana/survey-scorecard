@@ -22,7 +22,7 @@ export function LoginForm({ defaultOrg }: { defaultOrg: string }) {
       </div>
       {state.error && <p className="text-sm text-red-700">{state.error}</p>}
       <button className="btn-primary w-full" disabled={pending}>{pending ? "Signing in…" : "Sign in"}</button>
-      <div className="relative py-1 text-center text-xs text-zinc-400"><span className="bg-white px-2">or</span></div>
+      <div className="relative py-1 text-center text-xs text-stone-400"><span className="bg-white px-2">or</span></div>
       <a className="btn-secondary w-full" href={`/api/auth/sso/start?${new URLSearchParams({ ...(org ? { org } : {}), ...(email ? { email } : {}) })}`}>
         Continue with SSO
       </a>

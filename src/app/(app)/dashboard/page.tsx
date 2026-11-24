@@ -38,7 +38,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       </div>
       <div className="mt-8 grid gap-6 lg:grid-cols-5">
         <section className="card lg:col-span-3">
-          <h2 className="border-b border-zinc-100 px-4 py-3 text-sm font-semibold">Vendor leaderboard</h2>
+          <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">Vendor leaderboard</h2>
           {board.length ? (
             <table className="table">
               <thead><tr><th>Vendor</th><th>Latest</th><th>Trend</th></tr></thead>
@@ -46,14 +46,14 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
                 <tr key={v.id}><td><Link href={`/vendors/${v.id}`} className="font-medium hover:underline">{v.name}</Link></td><td><GradeBadge grade={v.grade} score={v.total} /></td><td><Sparkline values={v.history} /></td></tr>
               ))}</tbody>
             </table>
-          ) : <div className="p-6 text-sm text-zinc-500">Scores appear here once submissions are approved.</div>}
+          ) : <div className="p-6 text-sm text-stone-500">Scores appear here once submissions are approved.</div>}
         </section>
         <section className="card lg:col-span-2">
-          <h2 className="border-b border-zinc-100 px-4 py-3 text-sm font-semibold">Recent activity</h2>
+          <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">Recent activity</h2>
           {recent.length ? (
-            <ul className="divide-y divide-zinc-100">{recent.map((s) => (
+            <ul className="divide-y divide-line/60">{recent.map((s) => (
               <li key={s.id} className="flex items-center justify-between gap-2 px-4 py-2.5 text-sm">
-                <div className="min-w-0"><Link href={`/reviews/${s.id}`} className="block truncate font-medium hover:underline">{s.vendor.name}</Link><div className="truncate text-xs text-zinc-500">{s.campaign.name} · {s.periodKey} · due {fmtDate(s.dueDate)}</div></div>
+                <div className="min-w-0"><Link href={`/reviews/${s.id}`} className="block truncate font-medium hover:underline">{s.vendor.name}</Link><div className="truncate text-xs text-stone-500">{s.campaign.name} · {s.periodKey} · due {fmtDate(s.dueDate)}</div></div>
                 <StatusBadge status={s.status} />
               </li>))}
             </ul>

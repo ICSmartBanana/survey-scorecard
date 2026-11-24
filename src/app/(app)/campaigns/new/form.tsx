@@ -19,7 +19,7 @@ export function CampaignForm({ templates, vendors, categories, today }: { templa
         <div><label className="label">End (optional)</label><input name="endDate" type="date" className="input" /></div>
         <div><label className="label">Days to respond</label><input name="dueDays" type="number" min={1} defaultValue={14} className="input" /></div>
       </div>
-      <p className="text-xs text-zinc-500">{freq === "ONCE" ? "One request is sent on the start date." : `Each request asks for the ${freq.toLowerCase().replace("ly", "")} that just ended. The first request (on the start date) covers the last completed period.`}</p>
+      <p className="text-xs text-stone-500">{freq === "ONCE" ? "One request is sent on the start date." : `Each request asks for the ${freq.toLowerCase().replace("ly", "")} that just ended. The first request (on the start date) covers the last completed period.`}</p>
       <div><label className="label">Reminders (days before due)</label><input name="reminderDays" defaultValue="7,3,1" className="input max-w-xs" /></div>
       {categories.length > 0 && (
         <div><label className="label">Include every vendor in these categories</label>
@@ -28,13 +28,13 @@ export function CampaignForm({ templates, vendors, categories, today }: { templa
       <div>
         <label className="label">…and/or pick vendors</label>
         <input value={q} onChange={(e) => setQ(e.target.value)} className="input mb-2" placeholder="Filter vendors" />
-        <div className="max-h-64 space-y-1 overflow-y-auto rounded-md border border-zinc-200 p-2">
+        <div className="max-h-64 space-y-1 overflow-y-auto rounded-xl border border-line p-2">
           {vendors.map((v) => (
             <label key={v.id} className={`flex items-center gap-2 text-sm ${v.name.toLowerCase().includes(q.toLowerCase()) ? "" : "hidden"}`}>
-              <input type="checkbox" name="vendorIds" value={v.id} />{v.name}{v.category && <span className="text-xs text-zinc-400">{v.category}</span>}
+              <input type="checkbox" name="vendorIds" value={v.id} />{v.name}{v.category && <span className="text-xs text-stone-400">{v.category}</span>}
             </label>
           ))}
-          {!vendors.length && <p className="text-sm text-zinc-500">No active vendors.</p>}
+          {!vendors.length && <p className="text-sm text-stone-500">No active vendors.</p>}
         </div>
       </div>
       {state.error && <p className="text-sm text-red-700">{state.error}</p>}

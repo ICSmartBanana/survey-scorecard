@@ -1,0 +1,10 @@
+[build]
+  command = "npm run build"
+  publish = ".next"
+
+[build.environment]
+  NODE_VERSION = "22"
+
+[functions]
+  # Prisma's query engine + PDF reader must ship with the server function
+  included_files = ["node_modules/.prisma/client/**", "node_modules/@prisma/client/**"]

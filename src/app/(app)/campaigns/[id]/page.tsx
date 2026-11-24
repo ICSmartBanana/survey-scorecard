@@ -26,12 +26,12 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           {c.status === "ACTIVE" && <form action={setCampaignStatus}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value="PAUSED" /><button className="btn-secondary">Pause</button></form>}
           {c.status !== "CLOSED" && <form action={setCampaignStatus}><input type="hidden" name="id" value={c.id} /><input type="hidden" name="status" value="CLOSED" /><button className="btn-danger">Close</button></form>}
         </>} />
-      {!periods.length && <div className="card p-6 text-sm text-zinc-500">No requests issued yet — the first goes out on {fmtDate(c.startDate)}.</div>}
+      {!periods.length && <div className="card p-6 text-sm text-stone-500">No requests issued yet — the first goes out on {fmtDate(c.startDate)}.</div>}
       {periods.map((p) => {
         const subs = c.submissions.filter((s) => s.periodKey === p);
         return (
           <section key={p} className="card mb-6 overflow-x-auto">
-            <h2 className="border-b border-zinc-100 px-4 py-3 text-sm font-semibold">Period {p} <span className="font-normal text-zinc-500">· {subs.filter((s) => ["SUBMITTED", "APPROVED"].includes(s.status)).length}/{subs.length} responded</span></h2>
+            <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">Period {p} <span className="font-normal text-stone-500">· {subs.filter((s) => ["SUBMITTED", "APPROVED"].includes(s.status)).length}/{subs.length} responded</span></h2>
             <table className="table">
               <thead><tr><th>Vendor</th><th>Status</th><th>Due</th><th>Submitted</th><th>Score</th><th /></tr></thead>
               <tbody>{subs.map((s) => (

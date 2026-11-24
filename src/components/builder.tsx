@@ -36,8 +36,8 @@ export function Builder(p: {
       <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
           <input value={name} onChange={(e) => setName(e.target.value)} disabled={p.readOnly} className="w-full bg-transparent text-2xl font-semibold tracking-tight outline-none" />
-          <input value={description} onChange={(e) => setDescription(e.target.value)} disabled={p.readOnly} placeholder="Description" className="w-full bg-transparent text-sm text-zinc-500 outline-none" />
-          <div className="mt-1 text-xs text-zinc-400">Versions: {p.versions.map((v) => `v${v.version}${v.published ? " ✓" : ""}`).join(", ")}</div>
+          <input value={description} onChange={(e) => setDescription(e.target.value)} disabled={p.readOnly} placeholder="Description" className="w-full bg-transparent text-sm text-stone-500 outline-none" />
+          <div className="mt-1 text-xs text-stone-400">Versions: {p.versions.map((v) => `v${v.version}${v.published ? " ✓" : ""}`).join(", ")}</div>
         </div>
         {!p.readOnly && (
           <div className="flex gap-2">
@@ -49,9 +49,9 @@ export function Builder(p: {
       {msg.ok && <div className="card mb-4 border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">{msg.ok}</div>}
       {msg.errors && <div className="card mb-4 border-red-200 bg-red-50 p-3 text-sm text-red-800"><b>Fix before saving:</b><ul className="ml-4 list-disc">{msg.errors.map((e) => <li key={e}>{e}</li>)}</ul></div>}
 
-      <div className="mb-4 flex gap-1 border-b border-zinc-200">
+      <div className="mb-4 flex gap-1 border-b border-line">
         {(["build", "preview", "json"] as const).map((t) => (
-          <button key={t} onClick={() => { setTab(t); if (t === "json") setJson(JSON.stringify(def, null, 2)); }} className={`-mb-px border-b-2 px-3 py-2 text-sm capitalize ${tab === t ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-zinc-500"}`}>{t === "json" ? "JSON" : t}</button>
+          <button key={t} onClick={() => { setTab(t); if (t === "json") setJson(JSON.stringify(def, null, 2)); }} className={`-mb-px border-b-2 px-3 py-2 text-sm capitalize ${tab === t ? "border-brand-600 font-medium text-brand-700" : "border-transparent text-stone-500"}`}>{t === "json" ? "JSON" : t}</button>
         ))}
       </div>
 
@@ -90,7 +90,7 @@ export function Builder(p: {
 
           <section className="card p-4">
             <h3 className="text-sm font-semibold">Calculated metrics</h3>
-            <p className="mb-3 text-xs text-zinc-500">Derived values available to the rating framework, e.g. <code>renewable_kwh / electricity_kwh * 100</code>. Metrics can reference each other; <code>prev.x</code> is last period&apos;s value.</p>
+            <p className="mb-3 text-xs text-stone-500">Derived values available to the rating framework, e.g. <code>renewable_kwh / electricity_kwh * 100</code>. Metrics can reference each other; <code>prev.x</code> is last period&apos;s value.</p>
             {def.metrics.map((m, mi) => (
               <div key={mi} className="mb-2 grid grid-cols-12 gap-2">
                 <input value={m.key} onChange={(e) => update((d) => { d.metrics[mi].key = slug(e.target.value); })} className="input col-span-3 font-mono text-xs" placeholder="key" />
@@ -111,7 +111,7 @@ function QuestionEditor({ q, allKeys, onChange, onRemove, onMove }: { q: Questio
   const set = (patch: Partial<Question>) => onChange({ ...q, ...patch });
   const hasOptions = ["select", "radio", "checkbox"].includes(q.type);
   return (
-    <div className="rounded-md border border-zinc-200 p-3">
+    <div className="rounded-xl border border-line p-3">
       <div className="grid grid-cols-12 gap-2">
         <input value={q.label} onChange={(e) => set({ label: e.target.value })} className="input col-span-12 md:col-span-5" placeholder="Question" />
         <input value={q.key} onChange={(e) => set({ key: slug(e.target.value) })} className="input col-span-6 font-mono text-xs md:col-span-3" title="Key used in formulas" />
@@ -160,14 +160,14 @@ function ExtractionEditor({ schema, allKeys, onChange }: { schema?: ExtractionSc
   const setV = (patch: Partial<NonNullable<ExtractionSchema["verification"]>>) => set({ verification: { ...v, ...patch } });
   const fieldKeys = s.fields.map((f) => f.key);
   return (
-    <div className="mt-3 rounded-md bg-brand-50 p-3">
+    <div className="mt-3 rounded-xl bg-brand-50 p-3">
       <div className="mb-2 flex items-center justify-between"><span className="text-xs font-semibold uppercase tracking-wide text-brand-700">AI extraction schema</span><button className="text-xs text-red-600 hover:underline" onClick={() => onChange(undefined)}>Remove</button></div>
       <div className="grid gap-2 md:grid-cols-2">
         <input value={s.documentType ?? ""} onChange={(e) => set({ documentType: e.target.value })} className="input py-1 text-xs" placeholder="Expected document, e.g. Electricity bill" />
         <input value={s.instructions ?? ""} onChange={(e) => set({ instructions: e.target.value || undefined })} className="input py-1 text-xs" placeholder="Extra instructions for the agent (optional)" />
       </div>
       <table className="mt-2 w-full text-xs">
-        <thead><tr className="text-left text-zinc-500"><th className="py-1">Field key</th><th>What to extract</th><th>Type</th><th>Req.</th><th>Pre-fill question</th><th /></tr></thead>
+        <thead><tr className="text-left text-stone-500"><th className="py-1">Field key</th><th>What to extract</th><th>Type</th><th>Req.</th><th>Pre-fill question</th><th /></tr></thead>
         <tbody>{s.fields.map((f, i) => (
           <tr key={i}>
             <td className="pr-1"><input value={f.key} onChange={(e) => { const fields = [...s.fields]; fields[i] = { ...f, key: slug(e.target.value) }; set({ fields }); }} className="input py-1 font-mono text-xs" /></td>

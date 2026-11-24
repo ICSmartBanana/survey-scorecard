@@ -15,8 +15,8 @@ export default async function UsersPage() {
       <div className="mb-6 grid gap-4 lg:grid-cols-2">
         <CsvImport action={importUsers} title="Add your whole organization at once" columns="email, name, role, department, vendor"
           extra={<label className="flex items-center gap-2 text-sm"><input type="checkbox" name="invite" defaultChecked /> Email each new user their sign-in details</label>} />
-        <div className="card space-y-2 p-4 text-sm text-zinc-600">
-          <div className="font-semibold text-zinc-900">Roles</div>
+        <div className="card space-y-2 p-4 text-sm text-stone-600">
+          <div className="font-semibold text-stone-900">Roles</div>
           <p><b>Owner / Admin</b>: everything, including people, SSO and settings.</p>
           <p><b>Manager</b>: vendors, templates, rating framework, surveys, reviews.</p>
           <p><b>Reviewer</b>: review and approve vendor submissions.</p>

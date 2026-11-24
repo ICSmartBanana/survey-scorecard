@@ -48,8 +48,16 @@ async function withTemp<T>(data: Buffer, name: string, fn: (file: string, dir: s
 async function readPdf(data: Buffer, name: string): Promise<NormalizedDoc> {
   let text = "";
   try {
+    // Prefer poppler's layout-preserving output when installed…
     text = await withTemp(data, name, async (f) => (await run("pdftotext", ["-layout", f, "-"], { maxBuffer: 50 * 1024 * 1024 })).stdout);
-  } catch { /* poppler missing or unreadable PDF: rely on vision */ }
+  } catch {
+    // …otherwise pure-JS extraction (serverless hosts have no poppler).
+    try {
+      const { extractText, getDocumentProxy } = await import("unpdf");
+      const pdf = await getDocumentProxy(new Uint8Array(data));
+      text = (await extractText(pdf, { mergePages: false })).text.join("\n");
+    } catch { /* unreadable PDF: rely on vision */ }
+  }
   const meaningful = text.replace(/\s+/g, "").length;
   const pdfBlock: VisualBlock = { type: "document", source: { type: "base64", media_type: "application/pdf", data: data.toString("base64") } };
   if (meaningful < 200) {
@@ -99,6 +107,9 @@ async function readSheet(data: Buffer, name: string): Promise<NormalizedDoc> {
 
 /** Video agent: samples evenly spaced keyframes with ffmpeg and hands them to the vision model. */
 async function readVideo(data: Buffer, name: string): Promise<NormalizedDoc> {
+  try { await run("ffmpeg", ["-version"]); } catch {
+    return { agent: "video", text: "", visuals: [], notes: ["Video stored. Frame analysis needs ffmpeg, which isn't available on this host — a reviewer should watch it."] };
+  }
   return withTemp(data, name, async (file, dir) => {
     let duration = 0;
     try {

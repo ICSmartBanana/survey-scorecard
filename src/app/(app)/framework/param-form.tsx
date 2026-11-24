@@ -23,7 +23,7 @@ export function ParamForm({ groups, init, fields }: { groups: { id: string; name
         <label className="label">Raw value formula</label>
         <input name="expression" defaultValue={init?.expression} className="input font-mono" placeholder="renewable_kwh / electricity_kwh * 100" required list="fields" />
         <datalist id="fields">{fields.map((f) => <option key={f} value={f} />)}</datalist>
-        <p className="mt-1 text-xs text-zinc-500">Use question keys and metrics, <code>prev.&lt;key&gt;</code> for last period, <code>period.days</code>, and functions like <code>if()</code>, <code>score(q)</code>, <code>pct_change(a,b)</code>, <code>contains(list,&apos;x&apos;)</code>.</p>
+        <p className="mt-1 text-xs text-stone-500">Use question keys and metrics, <code>prev.&lt;key&gt;</code> for last period, <code>period.days</code>, and functions like <code>if()</code>, <code>score(q)</code>, <code>pct_change(a,b)</code>, <code>contains(list,&apos;x&apos;)</code>.</p>
       </div>
       <div><label className="label">Scoring</label>
         <select name="method" value={method} onChange={(e) => setMethod(e.target.value)} className="input">

@@ -14,8 +14,8 @@ export default async function SettingsPage() {
     <>
       <PageHeader title="Settings" subtitle={`Organization ID: ${u.org.slug}`} />
       <section className="card mb-6 p-5">
-        <h2 className="font-semibold">Single sign-on (OIDC)</h2>
-        <p className="mb-4 mt-1 text-sm text-zinc-500">Works with Okta, Microsoft Entra ID, Google Workspace, Auth0, OneLogin, Keycloak. Register redirect URI <code className="rounded bg-zinc-100 px-1">{app}/api/auth/sso/callback</code>.</p>
+        <h2 className="text-3xl">Single sign-on (OIDC)</h2>
+        <p className="mb-4 mt-1 text-sm text-stone-500">Works with Okta, Microsoft Entra ID, Google Workspace, Auth0, OneLogin, Keycloak. Register redirect URI <code className="rounded bg-stone-100 px-1">{app}/api/auth/sso/callback</code>.</p>
         <form action={saveSso} className="grid gap-3 md:grid-cols-2">
           <div><label className="label">Issuer URL</label><input name="issuer" defaultValue={sso?.issuer} className="input" placeholder="https://login.microsoftonline.com/<tenant>/v2.0" required /></div>
           <div><label className="label">Client ID</label><input name="clientId" defaultValue={sso?.clientId} className="input" required /></div>
@@ -31,8 +31,8 @@ export default async function SettingsPage() {
       </section>
 
       <section className="card mb-6 p-5">
-        <h2 className="font-semibold">SCIM provisioning</h2>
-        <p className="mb-4 mt-1 text-sm text-zinc-500">Let your identity provider create, update and deactivate users automatically. Base URL <code className="rounded bg-zinc-100 px-1">{app}/api/scim/v2</code>, bearer token below. Send a role in <code>roles[0].value</code> (ADMIN, MANAGER, REVIEWER, VIEWER) or the SSO default is used.</p>
+        <h2 className="text-3xl">SCIM provisioning</h2>
+        <p className="mb-4 mt-1 text-sm text-stone-500">Let your identity provider create, update and deactivate users automatically. Base URL <code className="rounded bg-stone-100 px-1">{app}/api/scim/v2</code>, bearer token below. Send a role in <code>roles[0].value</code> (ADMIN, MANAGER, REVIEWER, VIEWER) or the SSO default is used.</p>
         <ScimTokenForm />
         {tokens.length > 0 && (
           <table className="table mt-3"><thead><tr><th>Name</th><th>Created</th><th /></tr></thead>
@@ -41,8 +41,8 @@ export default async function SettingsPage() {
       </section>
 
       <section className="card p-5">
-        <h2 className="font-semibold">Data retention</h2>
-        <p className="mb-4 mt-1 text-sm text-zinc-500">Submissions, evidence files and answer history are kept for at least 24 months, then purged by the scheduler.</p>
+        <h2 className="text-3xl">Data retention</h2>
+        <p className="mb-4 mt-1 text-sm text-stone-500">Submissions, evidence files and answer history are kept for at least 24 months, then purged by the scheduler.</p>
         <form action={saveRetention} className="flex items-end gap-2">
           <div><label className="label">Keep data for (months, min 24)</label><input name="months" type="number" min={24} max={240} defaultValue={u.org.retentionMonths} className="input w-40" /></div>
           <button className="btn-secondary">Save</button>

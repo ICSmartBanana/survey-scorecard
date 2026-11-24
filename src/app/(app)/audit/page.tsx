@@ -15,7 +15,7 @@ export default async function AuditPage() {
           <thead><tr><th>When</th><th>Who</th><th>Action</th><th>Details</th></tr></thead>
           <tbody>{logs.map((l) => (
             <tr key={l.id}><td className="whitespace-nowrap text-xs">{l.createdAt.toISOString().slice(0, 19).replace("T", " ")}</td><td>{name(l.actorId)}</td><td><code className="text-xs">{l.action}</code></td>
-              <td className="max-w-md truncate text-xs text-zinc-500">{l.entity}{l.entityId ? ` ${l.entityId.slice(0, 10)}` : ""} {l.data ? JSON.stringify(l.data) : ""}</td></tr>
+              <td className="max-w-md truncate text-xs text-stone-500">{l.entity}{l.entityId ? ` ${l.entityId.slice(0, 10)}` : ""} {l.data ? JSON.stringify(l.data) : ""}</td></tr>
           ))}</tbody>
         </table>
       </div>

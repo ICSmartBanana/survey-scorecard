@@ -17,7 +17,7 @@ export default async function TemplatesPage() {
       {manage && (
         <div className="mb-6 grid gap-4 lg:grid-cols-2">
           <form action={createTemplate} className="card space-y-3 p-4">
-            <div className="text-sm font-semibold">New template</div>
+            <div className="font-hand text-2xl">New template</div>
             <input name="name" className="input" placeholder="e.g. Quarterly ESG questionnaire" required />
             <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="starter" /> Start from the ESG &amp; performance starter</label>
             <button className="btn-primary">Create</button>
@@ -35,10 +35,10 @@ export default async function TemplatesPage() {
             <Link key={t.id} href={`/templates/${t.id}`} className="card block p-4 hover:border-brand-500">
               <div className="flex items-start justify-between gap-2">
                 <div className="font-medium">{t.name}</div>
-                <span className="badge bg-zinc-100 text-zinc-700">{pub ? `v${pub.version} published` : "draft"}</span>
+                <span className="badge bg-stone-100 text-stone-700">{pub ? `v${pub.version} published` : "draft"}</span>
               </div>
-              {t.description && <p className="mt-1 text-sm text-zinc-500">{t.description}</p>}
-              <div className="mt-3 text-xs text-zinc-500">{def.sections.length} sections · {qs.length} questions · {qs.filter((q) => q.extraction).length} with AI extraction · updated {fmtDate(t.updatedAt)}</div>
+              {t.description && <p className="mt-1 text-sm text-stone-500">{t.description}</p>}
+              <div className="mt-3 text-xs text-stone-500">{def.sections.length} sections · {qs.length} questions · {qs.filter((q) => q.extraction).length} with AI extraction · updated {fmtDate(t.updatedAt)}</div>
             </Link>
           );
         })}

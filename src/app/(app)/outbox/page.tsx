@@ -10,10 +10,10 @@ export default async function Outbox() {
       <PageHeader title="Email outbox" subtitle={process.env.SMTP_URL ? "Emails are delivered over SMTP." : "SMTP isn't configured, so emails are recorded here instead of sent. Set SMTP_URL to deliver them."} />
       <div className="space-y-2">{emails.map((e) => (
         <details key={e.id} className="card p-3">
-          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm"><span><b>{e.subject}</b> <span className="text-zinc-500">→ {e.to}</span></span><span className="flex items-center gap-2 text-xs text-zinc-500">{e.kind} · {e.createdAt.toISOString().slice(0, 16).replace("T", " ")} <StatusBadge status={e.status} /></span></summary>
-          <pre className="mt-2 whitespace-pre-wrap text-xs text-zinc-700">{e.body}</pre>
+          <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2 text-sm"><span><b>{e.subject}</b> <span className="text-stone-500">→ {e.to}</span></span><span className="flex items-center gap-2 text-xs text-stone-500">{e.kind} · {e.createdAt.toISOString().slice(0, 16).replace("T", " ")} <StatusBadge status={e.status} /></span></summary>
+          <pre className="mt-2 whitespace-pre-wrap text-xs text-stone-700">{e.body}</pre>
         </details>))}
-        {!emails.length && <p className="text-sm text-zinc-500">No emails yet.</p>}
+        {!emails.length && <p className="text-sm text-stone-500">No emails yet.</p>}
       </div>
     </>
   );

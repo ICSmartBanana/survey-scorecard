@@ -1,29 +1,57 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --color-brand-50: #eef6f3;
-  --color-brand-100: #d5ebe3;
-  --color-brand-500: #1f8a6a;
-  --color-brand-600: #17735a;
-  --color-brand-700: #115a46;
-  --color-ink: #14201c;
+  --font-sans: "Nunito", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-hand: "Caveat", "Patrick Hand", "Comic Sans MS", cursive;
+  /* calm sage as the brand; darker steps keep text/buttons readable (WCAG AA) */
+  --color-brand-50: #f0f6f1;
+  --color-brand-100: #dcebdf;
+  --color-brand-500: #7fa98f;
+  --color-brand-600: #4f7a64;
+  --color-brand-700: #3f6552;
+  --color-ink: #3d3a36;
+  --color-paper: #fbf7f0;
+  --color-peach: #fde3d3;
+  --color-mint: #d8efe2;
+  --color-lavender: #e7e1f6;
+  --color-butter: #fbf0c8;
+  --color-sky: #dbeaf7;
+  --color-line: #ece3d7;
 }
 
-body { background: #f7f8f7; color: var(--color-ink); }
+html { background: var(--color-paper); }
+body {
+  color: var(--color-ink);
+  background-color: var(--color-paper);
+  /* watercolor washes + faint paper grain */
+  background-image:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .45 0 0 0 0 .38 0 0 0 0 .3 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
+    radial-gradient(38rem 30rem at 8% -5%, var(--color-peach) 0%, transparent 70%),
+    radial-gradient(34rem 28rem at 100% 10%, var(--color-lavender) 0%, transparent 70%),
+    radial-gradient(40rem 32rem at 85% 105%, var(--color-mint) 0%, transparent 70%),
+    radial-gradient(30rem 26rem at 0% 95%, var(--color-butter) 0%, transparent 70%);
+  background-attachment: fixed;
+  min-height: 100vh;
+}
 
-@utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-md px-3.5 py-2 text-sm font-medium transition disabled:opacity-50 cursor-pointer; }
-@utility btn-primary { @apply btn bg-brand-600 text-white hover:bg-brand-700; }
-@utility btn-secondary { @apply btn border border-zinc-300 bg-white text-zinc-800 hover:bg-zinc-50; }
-@utility btn-danger { @apply btn border border-red-200 bg-white text-red-700 hover:bg-red-50; }
-@utility btn-sm { @apply px-2.5 py-1 text-xs; }
+h1, h2, h3, .font-hand { font-family: var(--font-hand); letter-spacing: 0.01em; }
+h1 { font-weight: 700; }
+h2, h3 { font-weight: 600; }
+
+@utility btn { @apply inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 text-sm font-semibold transition disabled:opacity-50 cursor-pointer; }
+@utility btn-primary { @apply btn bg-brand-600 text-white shadow-sm shadow-brand-600/20 hover:bg-brand-700; }
+@utility btn-secondary { @apply btn border border-line bg-white/80 text-ink hover:bg-white; }
+@utility btn-danger { @apply btn border border-rose-200 bg-white/80 text-rose-700 hover:bg-rose-50; }
+@utility btn-sm { @apply px-3 py-1 text-xs; }
 
 @layer components {
-  .input { @apply w-full rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-100; }
-  .label { @apply mb-1 block text-xs font-semibold uppercase tracking-wide text-zinc-500; }
-  .card { @apply rounded-lg border border-zinc-200 bg-white; }
+  .input { @apply w-full rounded-xl border border-line bg-white/85 px-3 py-2 text-sm outline-none transition placeholder:text-stone-400 focus:border-brand-500 focus:ring-4 focus:ring-brand-100; }
+  .label { @apply mb-1 block text-xs font-bold uppercase tracking-wide text-stone-500; }
+  .card { @apply rounded-2xl border border-line bg-white/75 shadow-[0_1px_2px_rgba(80,60,40,0.04),0_8px_24px_-12px_rgba(80,60,40,0.12)] backdrop-blur-sm; }
   .table { @apply w-full text-left text-sm; }
-  .table th { @apply border-b border-zinc-200 px-3 py-2 text-xs font-semibold uppercase tracking-wide text-zinc-500; }
-  .table td { @apply border-b border-zinc-100 px-3 py-2.5 align-top; }
-  .badge { @apply inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium; }
+  .table th { @apply border-b border-line px-3 py-2 text-xs font-bold uppercase tracking-wide text-stone-500; }
+  .table td { @apply border-b border-line/60 px-3 py-2.5 align-top; }
+  .badge { @apply inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold; }
+  /* hand-drawn squiggle under page titles */
+  .squiggle { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='120' height='10' viewBox='0 0 120 10'%3E%3Cpath d='M2 6 C 20 1, 30 9, 48 5 S 78 2, 96 6 S 112 8, 118 4' fill='none' stroke='%237fa98f' stroke-width='2.2' stroke-linecap='round'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: left bottom; background-size: 7.5rem 0.6rem; padding-bottom: 0.55rem; }
 }

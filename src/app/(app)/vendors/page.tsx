@@ -40,9 +40,9 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
             <thead><tr><th>Vendor</th><th>Category</th><th>Users</th><th>Requests</th><th>Latest score</th><th>Status</th></tr></thead>
             <tbody>{vendors.map((v) => (
               <tr key={v.id}>
-                <td><Link className="font-medium hover:underline" href={`/vendors/${v.id}`}>{v.name}</Link>{v.code && <div className="text-xs text-zinc-500">{v.code}</div>}</td>
+                <td><Link className="font-medium hover:underline" href={`/vendors/${v.id}`}>{v.name}</Link>{v.code && <div className="text-xs text-stone-500">{v.code}</div>}</td>
                 <td>{v.category ?? "—"}</td><td>{v._count.users}</td><td>{v._count.submissions}</td>
-                <td>{v.scores[0] ? <GradeBadge grade={v.scores[0].grade} score={v.scores[0].total} /> : <span className="text-zinc-400">—</span>}</td>
+                <td>{v.scores[0] ? <GradeBadge grade={v.scores[0].grade} score={v.scores[0].total} /> : <span className="text-stone-400">—</span>}</td>
                 <td><StatusBadge status={v.status} /></td>
               </tr>))}
             </tbody>
