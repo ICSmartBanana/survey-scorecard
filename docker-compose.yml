@@ -1,0 +1,78 @@
+# Self-hosted Assay: Postgres + app + scheduler.
+#   cp .env.selfhost.example .env   # then set the secrets
+#   docker compose up -d --build
+#   open http://localhost:3000/setup to create the first organization
+# Full guide: docs/self-hosting/INSTALL.md
+
+name: assay
+
+x-app-env: &app-env
+  DATABASE_URL: postgres://${POSTGRES_USER:-assay}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db:5432/${POSTGRES_DB:-assay}?connection_limit=10
+  APP_URL: ${APP_URL:-http://localhost:3000}
+  CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET in .env}
+  CONNECTOR_SECRET_KEY: ${CONNECTOR_SECRET_KEY:?set CONNECTOR_SECRET_KEY in .env}
+  ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+  SMTP_URL: ${SMTP_URL:-}
+  RESEND_API_KEY: ${RESEND_API_KEY:-}
+  EMAIL_FROM: ${EMAIL_FROM:-Assay <no-reply@example.com>}
+  EMAIL_REDIRECT_TO: ${EMAIL_REDIRECT_TO:-}
+  ALLOW_PUBLIC_SIGNUP: ${ALLOW_PUBLIC_SIGNUP:-0}
+  ALLOW_PRIVATE_CONNECTORS: ${ALLOW_PRIVATE_CONNECTORS:-0}
+  DEMO_MODE: ${DEMO_MODE:-0}
+  APP_NAME: ${APP_NAME:-Assay}
+  # Evidence files live on the uploads volume (STORAGE_DRIVER unset = local disk).
+  UPLOAD_DIR: /data/uploads
+
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-assay}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-assay}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  app:
+    build: .
+    image: assay:latest
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      <<: *app-env
+      # Apply pending prisma/sql migrations on start (node scripts/migrate.mjs). Set to "0" to run them yourself.
+      MIGRATE_ON_START: "1"
+    ports:
+      - "${APP_PORT:-3000}:3000"
+    volumes:
+      - uploads:/data/uploads
+
+  # Runs the scheduler (survey issuing, reminders, overdue notices, retention) every 5 minutes.
+  scheduler:
+    image: curlimages/curl:8.11.1
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    environment:
+      CRON_SECRET: ${CRON_SECRET:?set CRON_SECRET in .env}
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        while true; do
+          curl -fsS -m 300 -X POST -H "Authorization: Bearer $$CRON_SECRET" http://app:3000/api/cron || echo "scheduler: /api/cron failed"
+          echo
+          sleep 300
+        done
+
+volumes:
+  pgdata:
+  uploads:

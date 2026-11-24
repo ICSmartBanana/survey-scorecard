@@ -1,9 +1,10 @@
 "use client";
 import { useActionState, useState } from "react";
-import { signupAction } from "../actions";
+import { setupAction, signupAction } from "../actions";
 
-export function SignupForm() {
-  const [state, action, pending] = useActionState(signupAction, {});
+/** Organization + owner form, used by /signup and by first-run /setup (`setup`). */
+export function SignupForm({ setup = false }: { setup?: boolean }) {
+  const [state, action, pending] = useActionState(setup ? setupAction : signupAction, {});
   const [orgName, setOrgName] = useState("");
   const [slug, setSlug] = useState("");
   const [touched, setTouched] = useState(false);

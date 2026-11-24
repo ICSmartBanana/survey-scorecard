@@ -2,6 +2,7 @@ import Link from "next/link";
 import { LoginForm } from "./form";
 import { seedDemo, DEMO_PASSWORD } from "@/lib/demo-seed";
 import { db } from "@/lib/db";
+import { appName, publicSignupEnabled } from "@/lib/instance";
 
 const demo = () => process.env.DEMO_MODE === "1";
 
@@ -22,12 +23,15 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       }
     }
   }
+  // Fresh self-hosted install: point the first visitor at first-run setup.
+  const needsSetup = !preparing && !demo() && (await db.organization.count()) === 0;
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-sm">
-        <Link href="/" className="font-hand mb-6 block text-center text-5xl font-bold text-brand-700">Assay</Link>
+        <Link href="/" className="font-hand mb-6 block text-center text-5xl font-bold text-brand-700">{appName()}</Link>
         <div className="card p-6">
           <h1 className="mb-4 text-3xl">Sign in to your organization</h1>
+          {needsSetup && <p className="mb-3 rounded-xl bg-butter p-3 text-sm text-amber-900">This installation has no organizations yet. <Link href="/setup" className="font-semibold underline">Run first-time setup</Link> to create the first one.</p>}
           {preparing && <p className="mb-3 rounded-xl bg-butter p-3 text-sm text-amber-900">Setting up the demo organization with two years of sample data — this takes about two minutes on first visit. Refresh shortly.</p>}
           {sp.error && <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{sp.error.replace(/_/g, " ")}</p>}
           <LoginForm defaultOrg={sp.org ?? ""} />
@@ -46,7 +50,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
             </ul>
           </div>
         )}
-        <p className="mt-4 text-center text-sm text-stone-500">New here? <Link href="/signup" className="text-brand-700 underline">Create an organization</Link></p>
+        {publicSignupEnabled() && <p className="mt-4 text-center text-sm text-stone-500">New here? <Link href="/signup" className="text-brand-700 underline">Create an organization</Link></p>}
       </div>
     </main>
   );

@@ -1,0 +1,23 @@
+# Keep the build context small and free of secrets / local state.
+.git
+.gitignore
+node_modules
+.next
+out
+build
+coverage
+.netlify
+.localdb
+uploads
+*.log
+.env
+.env.*
+!.env.example
+Dockerfile
+docker-compose*.yml
+.dockerignore
+*.tsbuildinfo
+next-env.d.ts
+.DS_Store
+.vscode
+.idea
