@@ -1,7 +1,12 @@
-import { appName } from "@/lib/brand";
 import Link from "next/link";
+import { notFound } from "next/navigation";
+import { appName, publicSignupEnabled } from "@/lib/instance";
 import { SignupForm } from "./form";
+
+export const dynamic = "force-dynamic";
+
 export default function SignupPage() {
+  if (!publicSignupEnabled()) notFound();
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-md">

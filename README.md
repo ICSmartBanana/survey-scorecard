@@ -36,11 +36,20 @@ npm run seed                  # demo org "acme" with 2 years of history
 npm run dev                   # http://localhost:3000/login?org=acme
 ```
 
+## Self-hosting (Docker)
+
+Assay can run in your own cloud from the source code: `docker compose up -d --build` starts Postgres, the app (with `pdftotext` and `ffmpeg` for the document readers) and a scheduler; open `/setup` to create the first organization. Schema changes are applied with `npm run db:migrate`. Set `ALLOW_PUBLIC_SIGNUP=0` for a single-tenant install.
+
+- [Install guide](docs/self-hosting/INSTALL.md) — requirements, Docker Compose quick start, environment variables, SSO/SCIM, backups
+- [Upgrading](docs/self-hosting/UPGRADE.md) — new versions and database migrations
+- [Security notes](docs/self-hosting/SECURITY.md) — what's encrypted, SSRF guard, data residency, reporting issues
+- [Commercial licence (template)](docs/self-hosting/LICENSE-COMMERCIAL.md) — draft for legal review, not for use as-is
+
 ## Deploying (Netlify + any Postgres)
 
 - `netlify.toml` builds Next.js with `@netlify/plugin-nextjs`; a scheduled function calls `/api/cron` every 15 minutes and a background function seeds the demo.
 - Environment variables on Netlify: `CONNECTOR_SECRET_KEY` (encrypts connector credentials — required), `DATABASE_URL` (Postgres; for Supabase use the **pooler** URL on port 6543 with `?pgbouncer=true&connection_limit=3&schema=assay`), `STORAGE_DRIVER=blobs`, `CRON_SECRET`, `APP_URL`, optional `DEMO_MODE=1`, `ANTHROPIC_API_KEY`, `SMTP_URL`.
-- Schema: apply `prisma/sql/0001_init.sql` to the target database (or `npm run db:push` against it).
+- Schema: `npm run db:migrate` with `DATABASE_URL` pointing at the target database applies `prisma/sql/*.sql` in order and records them in `_assay_migrations` (it honours `?schema=assay`). For a database that already has the schema, run `npm run db:migrate -- --baseline` once first.
 - Put the database in the same region as your functions (Netlify defaults to us-east-2) — cross-region round trips make every page slow.
 - `GET /api/health` reports database connectivity.
 
