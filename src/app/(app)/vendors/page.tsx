@@ -18,7 +18,14 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
   const manage = can(user.role, "vendors.manage");
   return (
     <>
-      <PageHeader title="Vendors" subtitle={`${vendors.length} vendor${vendors.length === 1 ? "" : "s"}`} />
+      <PageHeader
+        title="Vendors"
+        subtitle={`${vendors.length} vendor${vendors.length === 1 ? "" : "s"}`}
+        actions={<>
+          <a href="/api/vendors/scores-export?format=csv" className="btn-secondary btn-sm">Export scores (CSV)</a>
+          <a href="/api/vendors/scores-export?format=xlsx" className="btn-secondary btn-sm">Export scores (Excel)</a>
+        </>}
+      />
       {manage && (
         <div className="mb-6 grid gap-4 lg:grid-cols-2">
           <form action={createVendor} className="card grid grid-cols-2 gap-3 p-4">

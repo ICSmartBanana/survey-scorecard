@@ -29,13 +29,16 @@ export default async function VendorPage({ params }: { params: Promise<{ id: str
       <PageHeader
         title={vendor.name}
         subtitle={[vendor.code, vendor.category, vendor.country].filter(Boolean).join(" · ") || "Vendor"}
-        actions={manage && (
-          <form action={setVendorStatus}>
-            <input type="hidden" name="vendorId" value={vendor.id} />
-            <input type="hidden" name="status" value={vendor.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
-            <button className="btn-secondary">{vendor.status === "ACTIVE" ? "Deactivate" : "Reactivate"}</button>
-          </form>
-        )}
+        actions={<>
+          <Link href={`/vendors/${vendor.id}/report`} className="btn-secondary">Scorecard report</Link>
+          {manage && (
+            <form action={setVendorStatus}>
+              <input type="hidden" name="vendorId" value={vendor.id} />
+              <input type="hidden" name="status" value={vendor.status === "ACTIVE" ? "INACTIVE" : "ACTIVE"} />
+              <button className="btn-secondary">{vendor.status === "ACTIVE" ? "Deactivate" : "Reactivate"}</button>
+            </form>
+          )}
+        </>}
       />
       <div className="grid gap-6 lg:grid-cols-3">
         <section className="card p-4 lg:col-span-1">

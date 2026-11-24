@@ -86,7 +86,7 @@ export interface FingerprintCandidate { id: string; sha256: string; vendorId: st
 export interface NearDuplicate { attachmentId: string; vendorName: string; sameVendor: boolean; periodKey: string; similarity: number }
 
 /**
- * Compares a new document against earlier ones. Skips exact copies (sha256 — reported separately)
+ * Compares a new document against earlier ones (newest first). Skips exact copies (sha256 — reported separately)
  * and documents from the same vendor for the same period (a corrected re-upload is normal).
  */
 export function findNearDuplicates(
@@ -96,13 +96,15 @@ export function findNearDuplicates(
   limit = 2,
 ): NearDuplicate[] {
   if (!fp) return [];
-  const hits: NearDuplicate[] = [];
+  // One hit per distinct file: candidates arrive newest first, so a later (older) copy replaces an earlier one — report the original.
+  const bySha = new Map<string, NearDuplicate>();
   for (const c of candidates) {
     if (c.sha256 === self.sha256 || !isFingerprint(c.fingerprint)) continue;
     if (self.vendorId && c.vendorId === self.vendorId && c.periodKey === self.periodKey) continue;
     const r = compareFingerprints(fp, c.fingerprint);
-    if (r.similar) hits.push({ attachmentId: c.id, vendorName: c.vendorName ?? "a public respondent", sameVendor: !!self.vendorId && c.vendorId === self.vendorId, periodKey: c.periodKey, similarity: r.text });
+    if (r.similar) bySha.set(c.sha256, { attachmentId: c.id, vendorName: c.vendorName ?? "a public respondent", sameVendor: !!self.vendorId && c.vendorId === self.vendorId, periodKey: c.periodKey, similarity: r.text });
   }
+  const hits = [...bySha.values()];
   return hits.sort((a, b) => b.similarity - a.similarity).slice(0, limit);
 }
 

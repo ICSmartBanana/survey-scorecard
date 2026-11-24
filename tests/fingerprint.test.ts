@@ -80,7 +80,13 @@ describe("findNearDuplicates", () => {
 
   it("returns the best matches first, capped", () => {
     const near = fingerprint(bill("Northwind Components Ltd", "2026-09-30", 41230, 9800))!;
-    const r = findNearDuplicates(base, self, [cand({ id: "near", fingerprint: near }), cand({ id: "exact" }), cand({ id: "x3" })], 2);
+    const r = findNearDuplicates(base, self, [cand({ id: "near", sha256: "s1", fingerprint: near }), cand({ id: "exact", sha256: "s2" }), cand({ id: "x3", sha256: "s3" })], 2);
     expect(r.map((x) => x.attachmentId)).toEqual(["exact", "x3"]);
+  });
+
+  it("reports byte-identical candidates once, preferring the oldest (original) copy", () => {
+    const r = findNearDuplicates(base, self, [cand({ id: "newer-copy", vendorName: "Zenith Plastics" }), cand({ id: "original", vendorName: "Kaveri Logistics" })]);
+    expect(r).toHaveLength(1);
+    expect(r[0]).toMatchObject({ attachmentId: "original", vendorName: "Kaveri Logistics" });
   });
 });
