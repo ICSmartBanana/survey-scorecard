@@ -10,17 +10,37 @@ function getTransport() {
 
 const APP = () => process.env.APP_URL ?? "http://localhost:3000";
 
-/** Sends via SMTP when configured; otherwise records to the Outbox (EmailLog) so dev/demo flows are visible. */
+/**
+ * Every email is recorded in the Outbox (EmailLog). Delivery, in order of preference:
+ *   RESEND_API_KEY -> Resend HTTP API (works on serverless hosts)
+ *   SMTP_URL       -> nodemailer
+ *   neither        -> logged only (status LOGGED)
+ * EMAIL_REDIRECT_TO (testing): deliver everything to that one inbox; the intended recipient is kept in the subject.
+ */
 export async function sendEmail(orgId: string, to: string, kind: string, subject: string, body: string) {
+  const redirect = process.env.EMAIL_REDIRECT_TO?.trim();
+  const deliverTo = redirect || to;
+  const deliverSubject = redirect ? `[Assay test → ${to}] ${subject}` : subject;
+  const deliverBody = redirect ? `(Test mode: this email was meant for ${to}.)\n\n${body}` : body;
   const log = await db.emailLog.create({ data: { orgId, to, kind, subject, body } });
-  const t = getTransport();
-  if (!t) {
-    await db.emailLog.update({ where: { id: log.id }, data: { status: "LOGGED" } });
-    return;
-  }
+  const from = process.env.EMAIL_FROM ?? "Assay <onboarding@resend.dev>";
   try {
-    await t.sendMail({ from: process.env.EMAIL_FROM, to, subject, text: body });
-    await db.emailLog.update({ where: { id: log.id }, data: { status: "SENT" } });
+    if (process.env.RESEND_API_KEY) {
+      const r = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        headers: { authorization: `Bearer ${process.env.RESEND_API_KEY}`, "content-type": "application/json" },
+        body: JSON.stringify({ from, to: [deliverTo], subject: deliverSubject, text: deliverBody }),
+      });
+      if (!r.ok) throw new Error(`Resend ${r.status}: ${(await r.text()).slice(0, 200)}`);
+    } else {
+      const t = getTransport();
+      if (!t) {
+        await db.emailLog.update({ where: { id: log.id }, data: { status: "LOGGED", error: redirect ? `would deliver to ${deliverTo}` : null } });
+        return;
+      }
+      await t.sendMail({ from, to: deliverTo, subject: deliverSubject, text: deliverBody });
+    }
+    await db.emailLog.update({ where: { id: log.id }, data: { status: "SENT", error: redirect ? `delivered to ${deliverTo} (test mode)` : null } });
   } catch (e) {
     await db.emailLog.update({ where: { id: log.id }, data: { status: "FAILED", error: (e as Error).message } });
   }

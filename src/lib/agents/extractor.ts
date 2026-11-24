@@ -149,5 +149,14 @@ export function extractHeuristic(doc: NormalizedDoc, schema: ExtractionSchema): 
 export const aiEnabled = () => Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN);
 
 export async function extract(doc: NormalizedDoc, schema: ExtractionSchema, vendorName: string, period: { start: Date; end: Date }) {
-  return aiEnabled() ? extractWithClaude(doc, schema, vendorName, period) : extractHeuristic(doc, schema);
+  if (!aiEnabled()) return extractHeuristic(doc, schema);
+  try {
+    return await extractWithClaude(doc, schema, vendorName, period);
+  } catch (e) {
+    // Never lose an upload because the model call failed; fall back and tell the reviewer why.
+    const r = extractHeuristic(doc, schema);
+    const msg = e instanceof Anthropic.APIError ? `${e.status ?? ""} ${e.message}` : (e as Error).message;
+    r.issues = [`AI extraction failed (${msg.slice(0, 160)}); used basic text matching instead.`, ...r.issues.filter((i) => !i.startsWith("Demo mode"))];
+    return r;
+  }
 }
