@@ -1,0 +1,35 @@
+import { notFound } from "next/navigation";
+import { accessByToken, attachmentView } from "@/lib/survey-access";
+import { SurveyForm } from "@/components/survey-form";
+import { StatusBadge, fmtDate } from "@/components/ui";
+import type { TemplateDefinition } from "@/lib/types";
+
+export default async function SurveyPage({ params }: { params: Promise<{ token: string }> }) {
+  const a = await accessByToken((await params).token);
+  if (!a) notFound();
+  const { sub } = a;
+  return (
+    <div className="min-h-screen">
+      <header className="border-b border-zinc-200 bg-white">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-4">
+          <div>
+            <div className="text-xs font-semibold uppercase tracking-wide text-zinc-500">{sub.org.name} requests</div>
+            <h1 className="text-xl font-semibold">{sub.campaign.name}</h1>
+            <div className="text-sm text-zinc-500">{sub.vendor.name} · period {sub.periodKey} ({fmtDate(sub.periodStart)} – {fmtDate(sub.periodEnd)}) · due {fmtDate(sub.dueDate)}</div>
+          </div>
+          <StatusBadge status={sub.status} />
+        </div>
+      </header>
+      <main className="mx-auto max-w-3xl px-4 py-6">
+        {sub.status === "CHANGES_REQUESTED" && sub.reviewNote && <div className="card mb-4 border-orange-200 bg-orange-50 p-3 text-sm"><b>Changes requested:</b> {sub.reviewNote}</div>}
+        <SurveyForm
+          mode="live" token={sub.accessToken} status={sub.status}
+          definition={sub.campaign.templateVersion.definition as unknown as TemplateDefinition}
+          initialAnswers={sub.answers as Record<string, unknown>} initialMeta={sub.answerMeta as never}
+          attachments={sub.attachments.map(attachmentView)} readOnly={!a.canFill} canSubmit={a.canSubmit}
+        />
+        <p className="mt-8 text-center text-xs text-zinc-400">Powered by Assay · your documents are only shared with {sub.org.name}</p>
+      </main>
+    </div>
+  );
+}

@@ -1,0 +1,312 @@
+// Assay — multi-tenant vendor rating & survey platform.
+// SQLite for local dev; switch provider to "postgresql" for production (schema is portable).
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+/// A tenant. Everything below hangs off an organization and is always queried with orgId.
+model Organization {
+  id              String   @id @default(cuid())
+  name            String
+  slug            String   @unique
+  retentionMonths Int      @default(24) // never allowed below 24
+  ssoEnforced     Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  users        User[]
+  vendors      Vendor[]
+  groups       ParameterGroup[]
+  parameters   Parameter[]
+  templates    Template[]
+  campaigns    Campaign[]
+  submissions  Submission[]
+  ssoConfig    SsoConfig?
+  scimTokens   ScimToken[]
+  auditLogs    AuditLog[]
+  emails       EmailLog[]
+  scores       ScoreResult[]
+}
+
+/// Users of the org (internal) AND users belonging to a vendor (vendorId set).
+/// Internal roles: OWNER, ADMIN, MANAGER, REVIEWER, VIEWER
+/// Vendor roles:   VENDOR_ADMIN, VENDOR_CONTRIBUTOR, VENDOR_VIEWER
+model User {
+  id           String    @id @default(cuid())
+  orgId        String
+  vendorId     String?
+  email        String
+  name         String
+  role         String
+  department   String?
+  passwordHash String?
+  active       Boolean   @default(true)
+  externalId   String?   // SCIM / IdP subject
+  lastLoginAt  DateTime?
+  createdAt    DateTime  @default(now())
+
+  org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  vendor   Vendor?      @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  sessions Session[]
+
+  @@unique([orgId, email])
+  @@index([vendorId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model SsoConfig {
+  id           String  @id @default(cuid())
+  orgId        String  @unique
+  protocol     String  @default("oidc")
+  issuer       String
+  clientId     String
+  clientSecret String
+  emailDomains String  // comma separated; used for home-realm discovery
+  defaultRole  String  @default("VIEWER")
+  jitProvision Boolean @default(true)
+  org          Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model ScimToken {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  tokenHash String   @unique
+  createdAt DateTime @default(now())
+  org       Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model Vendor {
+  id        String   @id @default(cuid())
+  orgId     String
+  name      String
+  code      String?
+  category  String?
+  country   String?
+  tags      Json     
+  status    String   @default("ACTIVE")
+  createdAt DateTime @default(now())
+
+  org         Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  users       User[]
+  submissions Submission[]
+  scores      ScoreResult[]
+  campaigns   CampaignVendor[]
+
+  @@unique([orgId, name])
+}
+
+/// Rating framework: groups nest (parentId) and carry weights; parameters sit in a group.
+model ParameterGroup {
+  id       String  @id @default(cuid())
+  orgId    String
+  parentId String?
+  key      String
+  name     String
+  weight   Float   @default(1)
+  org        Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  parent     ParameterGroup?  @relation("GroupTree", fields: [parentId], references: [id])
+  children   ParameterGroup[] @relation("GroupTree")
+  parameters Parameter[]
+
+  @@unique([orgId, key])
+}
+
+/// A rated parameter. `expression` computes the raw value from answers/metrics;
+/// `scoring` converts the raw value to 0-100 (linear | bands | formula).
+model Parameter {
+  id          String  @id @default(cuid())
+  orgId       String
+  groupId     String?
+  key         String
+  name        String
+  description String?
+  unit        String?
+  weight      Float   @default(1)
+  expression  String
+  scoring     Json
+  org   Organization    @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  group ParameterGroup? @relation(fields: [groupId], references: [id])
+
+  @@unique([orgId, key])
+}
+
+model Template {
+  id          String   @id @default(cuid())
+  orgId       String
+  name        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  org      Organization      @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  versions TemplateVersion[]
+}
+
+/// Immutable snapshot. Campaigns pin a version so history stays interpretable.
+model TemplateVersion {
+  id         String   @id @default(cuid())
+  templateId String
+  version    Int
+  definition Json     // { sections:[{id,title,questions:[...]}], metrics:[{key,expression}] }
+  published  Boolean  @default(false)
+  createdAt  DateTime @default(now())
+  template  Template   @relation(fields: [templateId], references: [id], onDelete: Cascade)
+  campaigns Campaign[]
+
+  @@unique([templateId, version])
+}
+
+/// A scheduled survey sent to many vendors. frequency: ONCE | MONTHLY | QUARTERLY | YEARLY
+model Campaign {
+  id                String    @id @default(cuid())
+  orgId             String
+  templateVersionId String
+  name              String
+  frequency         String
+  startDate         DateTime
+  endDate           DateTime?
+  dueDays           Int       @default(14)
+  reminderDays      Json       // days before due
+  status            String    @default("ACTIVE")  // DRAFT | ACTIVE | PAUSED | CLOSED
+  createdById       String?
+  createdAt         DateTime  @default(now())
+  org             Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  templateVersion TemplateVersion  @relation(fields: [templateVersionId], references: [id])
+  vendors         CampaignVendor[]
+  submissions     Submission[]
+}
+
+model CampaignVendor {
+  campaignId String
+  vendorId   String
+  campaign Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  vendor   Vendor   @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  @@id([campaignId, vendorId])
+}
+
+/// One vendor's response for one period of a campaign.
+/// status: PENDING | IN_PROGRESS | SUBMITTED | CHANGES_REQUESTED | APPROVED
+model Submission {
+  id            String    @id @default(cuid())
+  orgId         String
+  campaignId    String
+  vendorId      String
+  periodKey     String    // e.g. 2026-Q3, 2026-11, 2026
+  periodStart   DateTime
+  periodEnd     DateTime
+  dueDate       DateTime
+  status        String    @default("PENDING")
+  accessToken   String    @unique
+  answers       Json      
+  answerMeta    Json       // per-question {source, attachmentId, confidence, evidence}
+  remindersSent Json      
+  submittedAt   DateTime?
+  reviewedAt    DateTime?
+  reviewedById  String?
+  reviewNote    String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  org         Organization  @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  campaign    Campaign      @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  vendor      Vendor        @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  attachments Attachment[]
+  history     AnswerChange[]
+  score       ScoreResult?
+
+  @@unique([campaignId, vendorId, periodKey])
+  @@index([orgId, status])
+}
+
+/// Every change to every answer, by whom and from what source (vendor | ai | reviewer).
+model AnswerChange {
+  id           String   @id @default(cuid())
+  submissionId String
+  questionKey  String
+  oldValue     Json?
+  newValue     Json?
+  source       String
+  actorId      String?
+  createdAt    DateTime @default(now())
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  @@index([submissionId])
+}
+
+/// Uploaded evidence. extraction holds the agent output; checks holds verification flags.
+model Attachment {
+  id            String   @id @default(cuid())
+  submissionId  String
+  questionKey   String
+  filename      String
+  mimeType      String
+  size          Int
+  sha256        String
+  storagePath   String
+  status        String   @default("UPLOADED") // UPLOADED | PROCESSING | EXTRACTED | FAILED
+  agent         String?
+  summary       String?
+  documentType  String?
+  extraction    Json?
+  checks        Json?
+  reviewStatus  String   @default("PENDING") // PENDING | ACCEPTED | REJECTED
+  error         String?
+  createdAt     DateTime @default(now())
+  submission Submission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  @@index([sha256])
+}
+
+model ScoreResult {
+  id           String   @id @default(cuid())
+  orgId        String
+  vendorId     String
+  submissionId String   @unique
+  periodKey    String
+  periodEnd    DateTime
+  metrics      Json
+  parameters   Json
+  groups       Json
+  total        Float
+  grade        String
+  computedAt   DateTime @default(now())
+  org        Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  vendor     Vendor       @relation(fields: [vendorId], references: [id], onDelete: Cascade)
+  submission Submission   @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  @@index([vendorId, periodEnd])
+}
+
+model EmailLog {
+  id        String   @id @default(cuid())
+  orgId     String
+  to        String
+  subject   String
+  body      String
+  kind      String
+  status    String   @default("QUEUED") // QUEUED | SENT | LOGGED | FAILED
+  error     String?
+  createdAt DateTime @default(now())
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  orgId     String
+  actorId   String?
+  action    String
+  entity    String
+  entityId  String?
+  data      Json?
+  createdAt DateTime @default(now())
+  org Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  @@index([orgId, createdAt])
+}

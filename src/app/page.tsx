@@ -1,103 +1,47 @@
-import Image from "next/image";
+import Link from "next/link";
 
-export default function Home() {
+const FEATURES = [
+  ["Upload first, type less", "Vendors drop in their electricity bill, certificate or audit report. Specialist agents read PDFs, scans, photos, Word, Excel and even site videos, then pre-fill the form. Typing becomes checking."],
+  ["You define the schema", "For any attachment, say what to pull out (kWh, account holder, substation, expiry date) and which question it fills. No model training, no templates per utility."],
+  ["Verification built in", "Every document is checked for the right period, the right company, duplicates across vendors, impossible values and unusual jumps against last period. Clean documents can be accepted automatically; flagged ones go to a reviewer."],
+  ["Your rating, your rules", "Weighted, nested parameter groups (ESG → Environment → Renewable share) scored by thresholds, linear ranges or your own formulas. Change the framework and re-score history."],
+  ["Recurring by default", "Monthly, quarterly or yearly schedules to hundreds of vendors with invites, reminders and overdue notices. Two-plus years of history with a full answer-level audit trail."],
+  ["Enterprise-ready access", "Separate organizations, internal roles, vendor teams with their own roles, OIDC single sign-on, SCIM provisioning and one-click CSV import of your whole org."],
+];
+
+const USES = [
+  ["Scope 3 & supplier ESG", "Collect energy, fuel, waste and workforce data from suppliers for CSRD, BRSR Core value-chain and CDP disclosures, with evidence attached."],
+  ["Supplier performance scorecards", "On-time delivery, quality PPM, responsiveness and audit findings rolled into one quarterly grade per vendor."],
+  ["Third-party risk & onboarding", "Certificates, insurance and policy documents collected, read and checked for expiry and holder name."],
+  ["Franchise & site audits", "Monthly photo and video evidence from sites, with checklists answered from what the agents see."],
+];
+
+export default function Landing() {
   return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
-
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+    <div className="bg-white">
+      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+        <span className="text-lg font-semibold tracking-tight">Assay</span>
+        <nav className="flex items-center gap-3 text-sm"><Link href="/login" className="text-zinc-600 hover:text-zinc-900">Sign in</Link><Link href="/signup" className="btn-primary">Start free</Link></nav>
+      </header>
+      <section className="mx-auto max-w-6xl px-6 pb-20 pt-14">
+        <p className="mb-4 text-sm font-semibold uppercase tracking-wide text-brand-600">Vendor data collection · verification · rating</p>
+        <h1 className="max-w-3xl text-4xl font-semibold leading-tight tracking-tight md:text-5xl">Your suppliers send documents. Assay turns them into verified, scored data.</h1>
+        <p className="mt-5 max-w-2xl text-lg text-zinc-600">Build any questionnaire, schedule it to every vendor, and let AI agents read the bills, certificates and reports they upload. You get pre-filled answers, evidence for every number, and a rating built on your own parameters.</p>
+        <div className="mt-8 flex flex-wrap gap-3"><Link href="/signup" className="btn-primary px-5 py-2.5 text-base">Create your organization</Link><Link href="/login?org=acme" className="btn-secondary px-5 py-2.5 text-base">See the demo</Link></div>
+        <div className="mt-14 grid gap-4 rounded-xl border border-zinc-200 bg-zinc-50 p-5 md:grid-cols-3">
+          <div className="rounded-lg bg-white p-4 shadow-sm"><div className="text-xs font-semibold uppercase text-zinc-500">1 · Vendor uploads</div><div className="mt-2 font-mono text-sm">electricity-bill-sep.pdf</div><div className="mt-1 text-xs text-zinc-500">PDF agent · 1 page</div></div>
+          <div className="rounded-lg bg-white p-4 shadow-sm"><div className="text-xs font-semibold uppercase text-zinc-500">2 · Agents extract & check</div><div className="mt-2 text-sm">kWh <b>12,450</b> · 97%<br />Account <b>Northwind Castings</b> ✓<br />Period Sep 2026 ✓ · +6% vs Aug</div></div>
+          <div className="rounded-lg bg-white p-4 shadow-sm"><div className="text-xs font-semibold uppercase text-zinc-500">3 · Scored</div><div className="mt-2 flex items-center gap-2"><span className="inline-flex h-7 w-7 items-center justify-center rounded bg-lime-600 text-sm font-bold text-white">B</span><span className="text-sm">78.4 · Environment 71 · Social 83</span></div></div>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+      </section>
+      <section className="border-t border-zinc-100 bg-zinc-50 py-20">
+        <div className="mx-auto grid max-w-6xl gap-8 px-6 md:grid-cols-3">{FEATURES.map(([t, d]) => <div key={t}><h3 className="font-semibold">{t}</h3><p className="mt-2 text-sm leading-relaxed text-zinc-600">{d}</p></div>)}</div>
+      </section>
+      <section className="mx-auto max-w-6xl px-6 py-20">
+        <h2 className="text-2xl font-semibold tracking-tight">One engine, many programs</h2>
+        <div className="mt-8 grid gap-4 md:grid-cols-2">{USES.map(([t, d]) => <div key={t} className="card p-5"><h3 className="font-semibold">{t}</h3><p className="mt-1 text-sm text-zinc-600">{d}</p></div>)}</div>
+      </section>
+      <footer className="border-t border-zinc-100 py-8 text-center text-xs text-zinc-400">© {new Date().getFullYear()} Assay</footer>
     </div>
   );
 }

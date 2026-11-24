@@ -1,0 +1,41 @@
+import { db } from "./db";
+import { computeScore, type GroupDef, type ParamDef } from "./scoring";
+import type { Scoring, TemplateDefinition } from "./types";
+import type { Prisma } from "@prisma/client";
+
+/** Score a submission against the org's current rating framework and persist the result. */
+export async function scoreSubmission(submissionId: string) {
+  const sub = await db.submission.findUniqueOrThrow({
+    where: { id: submissionId },
+    include: { campaign: { include: { templateVersion: true } } },
+  });
+  const [params, groups] = await Promise.all([
+    db.parameter.findMany({ where: { orgId: sub.orgId }, include: { group: true } }),
+    db.parameterGroup.findMany({ where: { orgId: sub.orgId }, include: { parent: true } }),
+  ]);
+  const def = sub.campaign.templateVersion.definition as unknown as TemplateDefinition;
+
+  // Only score parameters whose inputs exist in this template (so one framework can span many templates).
+  const prev = await db.scoreResult.findFirst({
+    where: { vendorId: sub.vendorId, periodEnd: { lt: sub.periodEnd }, submission: { campaignId: sub.campaignId } },
+    orderBy: { periodEnd: "desc" },
+  });
+  const prevCtx = prev ? { ...(prev.metrics as Record<string, unknown>), ...Object.fromEntries(Object.entries(prev.parameters as Record<string, { raw: number }>).map(([k, v]) => [k, v.raw])) } : {};
+  const prevAnswers = prev ? ((await db.submission.findUnique({ where: { id: prev.submissionId } }))?.answers as Record<string, unknown>) ?? {} : {};
+
+  const pd: ParamDef[] = params.map((p) => ({ key: p.key, name: p.name, groupKey: p.group?.key, weight: p.weight, expression: p.expression, scoring: p.scoring as unknown as Scoring }));
+  const gd: GroupDef[] = groups.map((g) => ({ key: g.key, name: g.name, parentKey: g.parent?.key, weight: g.weight }));
+  const days = Math.round((sub.periodEnd.getTime() - sub.periodStart.getTime()) / 86400000) + 1;
+
+  const out = computeScore(def, pd, gd, sub.answers as Record<string, unknown>, {
+    prev: { ...prevAnswers, ...prevCtx },
+    period: { days, key: sub.periodKey },
+  });
+
+  const data = {
+    orgId: sub.orgId, vendorId: sub.vendorId, periodKey: sub.periodKey, periodEnd: sub.periodEnd,
+    metrics: out.metrics as Prisma.InputJsonValue, parameters: out.parameters as Prisma.InputJsonValue,
+    groups: out.groups as Prisma.InputJsonValue, total: out.total ?? 0, grade: out.grade, computedAt: new Date(),
+  };
+  return db.scoreResult.upsert({ where: { submissionId }, create: { submissionId, ...data }, update: data });
+}

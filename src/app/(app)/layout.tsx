@@ -1,0 +1,52 @@
+import Link from "next/link";
+import { requireUser } from "@/lib/auth";
+import { can } from "@/lib/rbac";
+import { ROLE_LABELS } from "@/lib/rbac";
+import type { Role } from "@/lib/types";
+import { NavLink } from "@/components/nav-link";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  const user = await requireUser();
+  const nav = [
+    { href: "/dashboard", label: "Dashboard", show: true },
+    { href: "/vendors", label: "Vendors", show: true },
+    { href: "/campaigns", label: "Surveys & schedules", show: true },
+    { href: "/reviews", label: "Review queue", show: can(user.role, "submissions.review") },
+    { href: "/templates", label: "Templates", show: true },
+    { href: "/framework", label: "Rating framework", show: true },
+    { href: "/users", label: "People", show: can(user.role, "users.manage") },
+    { href: "/settings", label: "Settings & SSO", show: can(user.role, "sso.manage") },
+    { href: "/outbox", label: "Email outbox", show: can(user.role, "audit.view") },
+    { href: "/audit", label: "Audit log", show: can(user.role, "audit.view") },
+  ];
+  return (
+    <div className="flex min-h-screen">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-zinc-200 bg-white md:flex">
+        <div className="px-5 py-5">
+          <Link href="/dashboard" className="text-lg font-semibold tracking-tight">Assay</Link>
+          <div className="mt-0.5 truncate text-xs text-zinc-500">{user.org.name}</div>
+        </div>
+        <nav className="flex-1 space-y-0.5 px-3">
+          {nav.filter((n) => n.show).map((n) => <NavLink key={n.href} href={n.href}>{n.label}</NavLink>)}
+        </nav>
+        <div className="border-t border-zinc-200 p-4 text-sm">
+          <div className="truncate font-medium">{user.name}</div>
+          <div className="truncate text-xs text-zinc-500">{user.email} · {ROLE_LABELS[user.role as Role]}</div>
+          <form action="/api/auth/logout" method="post"><button className="mt-2 text-xs text-zinc-500 underline">Sign out</button></form>
+        </div>
+      </aside>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-center justify-between border-b border-zinc-200 bg-white px-4 py-3 md:hidden">
+          <Link href="/dashboard" className="font-semibold">Assay</Link>
+          <details className="relative">
+            <summary className="btn-secondary btn-sm list-none">Menu</summary>
+            <div className="absolute right-0 z-10 mt-1 w-56 rounded-md border border-zinc-200 bg-white p-2 shadow-lg">
+              {nav.filter((n) => n.show).map((n) => <NavLink key={n.href} href={n.href}>{n.label}</NavLink>)}
+            </div>
+          </details>
+        </div>
+        <main className="mx-auto max-w-6xl px-4 py-8 md:px-8">{children}</main>
+      </div>
+    </div>
+  );
+}
