@@ -146,6 +146,7 @@ export async function runDataSync(submissionId: string, opts: { actorId?: string
     db.syncRun.update({ where: { id: run.id }, data: { status: log.some((l) => !l.ok) && !found.size ? "FAILED" : "DONE", finishedAt: new Date(), log: log as unknown as Prisma.InputJsonValue, values: [...found.values()] as unknown as Prisma.InputJsonValue, mode: missing.length && aiEnabled() ? "mixed" : "mapping" } }),
   ]);
   await audit(sub.orgId, opts.actorId, "connectors.sync", "Submission", sub.id, { filled: found.size, of: targets.length });
+  void import("../webhooks").then((w) => w.fireInBackground(sub.orgId, "connector.sync_completed", { submissionId: sub.id, runId: run.id, vendorId: sub.vendorId, periodKey: sub.periodKey, filled: found.size, of: targets.length })).catch(() => {});
   return { values: [...found.values()], log };
 }
 

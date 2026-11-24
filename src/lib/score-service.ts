@@ -2,6 +2,7 @@ import { db } from "./db";
 import { computeScore, type GroupDef, type ParamDef } from "./scoring";
 import type { Scoring, TemplateDefinition } from "./types";
 import type { Prisma } from "@prisma/client";
+import { fireInBackground } from "./webhooks";
 
 /** Score a submission against the org's current rating framework and persist the result. */
 export async function scoreSubmission(submissionId: string) {
@@ -39,5 +40,7 @@ export async function scoreSubmission(submissionId: string) {
     metrics: out.metrics as Prisma.InputJsonValue, parameters: out.parameters as Prisma.InputJsonValue,
     groups: out.groups as Prisma.InputJsonValue, total: out.total ?? 0, grade: out.grade, computedAt: new Date(),
   };
-  return db.scoreResult.upsert({ where: { submissionId }, create: { submissionId, ...data }, update: data });
+  const result = await db.scoreResult.upsert({ where: { submissionId }, create: { submissionId, ...data }, update: data });
+  fireInBackground(sub.orgId, "score.updated", { submissionId, vendorId, periodKey: sub.periodKey, total: out.total, grade: out.grade, groups: out.groups, computedAt: data.computedAt.toISOString() });
+  return result;
 }

@@ -1,8 +1,9 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { allQuestions, OTHER, type Option, type Question, type TemplateDefinition } from "@/lib/types";
 import { isVisible } from "@/lib/validate-template";
 import { evaluate } from "@/lib/formula";
+import { availableLanguages, languageName, localize, pickLanguage } from "@/lib/i18n";
 
 export interface AttachmentView {
   id: string; questionKey: string; filename: string; status: string; agent?: string | null; summary?: string | null;
@@ -16,7 +17,18 @@ export function SurveyForm(p: {
   initialAnswers: Record<string, unknown>; initialMeta: Meta; attachments: AttachmentView[];
   readOnly?: boolean; canSubmit?: boolean; status?: string;
   orgName?: string; seed?: string;
+  /** Organization.settings.defaultLanguage; otherwise the browser language is used when the survey offers it. */
+  defaultLanguage?: string | null;
 }) {
+  const langs = availableLanguages(p.definition);
+  const [lang, setLang] = useState(() => pickLanguage(p.definition, { orgDefault: p.defaultLanguage }));
+  const [langTouched, setLangTouched] = useState(false);
+  useEffect(() => {
+    if (p.defaultLanguage || langTouched || typeof navigator === "undefined") return;
+    const browser = pickLanguage(p.definition, { browser: navigator.languages?.length ? navigator.languages : [navigator.language] });
+    if (browser !== lang) setLang(browser);
+  }, [p.definition, p.defaultLanguage, langTouched, lang]);
+  const def = useMemo(() => localize(p.definition, lang), [p.definition, lang]);
   const [answers, setAnswers] = useState<Record<string, unknown>>(p.initialAnswers);
   const [meta, setMeta] = useState<Meta>(p.initialMeta);
   const [atts, setAtts] = useState<AttachmentView[]>(p.attachments);
@@ -29,7 +41,7 @@ export function SurveyForm(p: {
   const inflight = useRef<Promise<unknown> | null>(null);
   const live = p.mode === "live" && p.token;
   const [page, setPage] = useState(0);
-  const settings = p.definition.settings ?? {};
+  const settings = def.settings ?? {};
   const ro = !!p.readOnly || submitted;
 
   const flush = useCallback(async () => {
@@ -119,7 +131,7 @@ export function SurveyForm(p: {
       setSubmitMsg(body.error ?? "Please fix the highlighted questions.");
       const first = Object.keys(body.errors ?? {})[0];
       if (first && settings.paged) {
-        const idx = p.definition.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers))).findIndex((sec) => sec.questions.some((q) => q.key === first));
+        const idx = def.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers))).findIndex((sec) => sec.questions.some((q) => q.key === first));
         if (idx >= 0) setPage(idx);
       }
       return;
@@ -128,11 +140,21 @@ export function SurveyForm(p: {
     setSubmitMsg(settings.thankYou?.trim() || "Submitted. Thank you — the requesting team has been notified.");
   };
 
-  const extractionQs = allQuestions(p.definition).filter((q) => q.type === "file" && q.extraction && isVisible(q, answers));
+  const extractionQs = allQuestions(def).filter((q) => q.type === "file" && q.extraction && isVisible(q, answers));
   const attsFor = (k: string) => atts.filter((a) => a.questionKey === k);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6" lang={lang}>
+      {langs.length > 0 && (
+        <div className="flex justify-end">
+          <label className="flex items-center gap-2 text-sm text-stone-600">
+            <span aria-hidden>🌐</span><span className="sr-only">Language</span>
+            <select data-testid="survey-language" className="input w-auto py-1" value={lang} onChange={(e) => { setLang(e.target.value); setLangTouched(true); }}>
+              {langs.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
+            </select>
+          </label>
+        </div>
+      )}
       {extractionQs.length > 0 && !ro && (
         <section className="card border-brand-100 p-4">
           <h2 className="text-3xl">Start with your documents</h2>
@@ -146,7 +168,7 @@ export function SurveyForm(p: {
       )}
 
       {(() => {
-        const visibleSections = p.definition.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers)));
+        const visibleSections = def.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers)));
         const paged = !!settings.paged && visibleSections.length > 1;
         const current = Math.min(page, Math.max(0, visibleSections.length - 1));
         const shown = paged ? [visibleSections[current]] : visibleSections;
@@ -165,12 +187,12 @@ export function SurveyForm(p: {
               return (
                 <section key={s.id} className="card p-4 md:p-6">
                   <h2 className="text-3xl">{s.title}</h2>
-                  {s.description && <p className="mt-1 text-sm text-stone-500">{pipe(s.description, p.definition, answers)}</p>}
+                  {s.description && <p className="mt-1 text-sm text-stone-500">{pipe(s.description, def, answers)}</p>}
                   <div className="mt-4 space-y-5">
                     {qs.map((q) => (
                       <div key={q.key} id={`q-${q.key}`}>
-                        <label className="mb-1 block text-sm font-semibold">{pipe(q.label, p.definition, answers)}{q.required && q.answeredBy !== "org" && <span className="text-red-600"> *</span>}{q.unit && <span className="font-normal text-stone-500"> ({q.unit})</span>}</label>
-                        {q.help && <p className="mb-1.5 text-xs text-stone-500">{pipe(q.help, p.definition, answers)}</p>}
+                        <label className="mb-1 block text-sm font-semibold">{pipe(q.label, def, answers)}{q.required && q.answeredBy !== "org" && <span className="text-red-600"> *</span>}{q.unit && <span className="font-normal text-stone-500"> ({q.unit})</span>}</label>
+                        {q.help && <p className="mb-1.5 text-xs text-stone-500">{pipe(q.help, def, answers)}</p>}
                         {q.answeredBy === "org" ? (
                           <div className="rounded-xl border border-dashed border-line bg-sky/40 px-3 py-2 text-sm">
                             {isEmptyAnswer(answers[q.key]) ? <span className="text-stone-500">Provided by {p.orgName ?? "the requesting company"}&apos;s systems</span> : <><span className="font-semibold">{displayValue(q, answers[q.key])}</span> <span className="text-xs text-stone-500">· from {p.orgName ?? "the requesting company"}&apos;s systems</span></>}

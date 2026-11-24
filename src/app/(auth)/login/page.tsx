@@ -1,3 +1,4 @@
+import { appName } from "@/lib/brand";
 import Link from "next/link";
 import { LoginForm } from "./form";
 import { seedDemo, DEMO_PASSWORD } from "@/lib/demo-seed";
@@ -25,7 +26,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-sm">
-        <Link href="/" className="font-hand mb-6 block text-center text-5xl font-bold text-brand-700">Assay</Link>
+        <Link href="/" className="font-hand mb-6 block text-center text-5xl font-bold text-brand-700">{appName()}</Link>
         <div className="card p-6">
           <h1 className="mb-4 text-3xl">Sign in to your organization</h1>
           {preparing && <p className="mb-3 rounded-xl bg-butter p-3 text-sm text-amber-900">Setting up the demo organization with two years of sample data — this takes about two minutes on first visit. Refresh shortly.</p>}

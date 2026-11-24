@@ -3,7 +3,7 @@ import ExcelJS from "exceljs";
 import { db } from "@/lib/db";
 import { currentUser } from "@/lib/auth";
 import { can, isVendorRole } from "@/lib/rbac";
-import { exportTable, toCsv } from "@/lib/results";
+import { applyFilters, exportTable, parseFilters, toCsv } from "@/lib/results";
 import { audit } from "@/lib/audit";
 import type { TemplateDefinition } from "@/lib/types";
 
@@ -13,12 +13,15 @@ export async function GET(req: NextRequest, ctx: { params: Promise<{ id: string 
   const c = await db.campaign.findFirst({ where: { id: (await ctx.params).id, orgId: user.orgId }, include: { templateVersion: true } });
   if (!c) return NextResponse.json({ error: "Not found" }, { status: 404 });
   const sp = req.nextUrl.searchParams;
-  const subs = await db.submission.findMany({
-    where: { campaignId: c.id, ...(sp.get("all") ? {} : { status: { in: ["SUBMITTED", "APPROVED"] } }), ...(sp.get("period") ? { periodKey: sp.get("period")! } : {}) },
+  const def = c.templateVersion.definition as unknown as TemplateDefinition;
+  const filters = parseFilters(def, sp);
+  const all = await db.submission.findMany({
+    where: { campaignId: c.id, orgId: user.orgId, ...(sp.get("all") ? {} : { status: { in: ["SUBMITTED", "APPROVED"] } }), ...(sp.get("period") ? { periodKey: sp.get("period")! } : {}) },
     orderBy: [{ periodEnd: "desc" }, { submittedAt: "desc" }], include: { vendor: { select: { name: true, code: true } } },
   });
-  const { header, rows } = exportTable(c.templateVersion.definition as unknown as TemplateDefinition, subs);
-  await audit(user.orgId, user.id, "campaign.exported", "Campaign", c.id, { rows: rows.length, format: sp.get("format") ?? "csv" });
+  const subs = applyFilters(def, all, filters);
+  const { header, rows } = exportTable(def, subs);
+  await audit(user.orgId, user.id, "campaign.exported", "Campaign", c.id, { rows: rows.length, format: sp.get("format") ?? "csv", ...(filters.answer || filters.from || filters.to ? { filters: { ...filters } } : {}) });
   const base = c.name.replace(/[^A-Za-z0-9]+/g, "-").toLowerCase();
   if (sp.get("format") === "xlsx") {
     const wb = new ExcelJS.Workbook();

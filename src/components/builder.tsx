@@ -1,6 +1,7 @@
 "use client";
 import { useState, useTransition } from "react";
-import { saveTemplate } from "@/app/(app)/templates/actions";
+import { saveTemplate, translateDefinition } from "@/app/(app)/templates/actions";
+import { LANGUAGE_NAMES, baseLanguage, languageName, missingCount, normalizeLang, seedTranslation } from "@/lib/i18n";
 import { QUESTION_TYPES, type ExtractionSchema, type Question, type QuestionType, type TemplateDefinition } from "@/lib/types";
 import { SurveyForm } from "./survey-form";
 
@@ -78,6 +79,7 @@ export function Builder(p: {
             <label className="flex items-center gap-1.5"><input type="checkbox" checked={!!def.settings?.showProgress} onChange={(e) => update((d) => { d.settings = { ...d.settings, showProgress: e.target.checked }; })} /> Progress bar</label>
             <input value={def.settings?.thankYou ?? ""} onChange={(e) => update((d) => { d.settings = { ...d.settings, thankYou: e.target.value || undefined }; })} className="input min-w-64 flex-1 py-1 text-xs" placeholder="Thank-you message shown after submitting" />
           </section>
+          <LanguagesPanel def={def} update={update} onMessage={setMsg} />
           {def.sections.map((s, si) => (
             <section key={s.id} className="card p-4">
               <div className="mb-3 flex items-start gap-2">
@@ -242,5 +244,55 @@ function ExtractionEditor({ schema, allKeys, onChange }: { schema?: ExtractionSc
           onBlur={(e) => setV({ rules: e.target.value.split("\n").map((l) => l.split("|").map((x) => x.trim())).filter((p) => p[0]).map(([expression, message]) => ({ expression, message: message || `Rule failed: ${expression}` })) })} />
       </label>
     </div>
+  );
+}
+
+function LanguagesPanel({ def, update, onMessage }: { def: TemplateDefinition; update: (fn: (d: TemplateDefinition) => void) => void; onMessage: (m: { ok?: string; errors?: string[] }) => void }) {
+  const [adding, setAdding] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const base = baseLanguage(def);
+  const langs = (def.languages ?? []).filter((l) => l !== base);
+  const translate = async (lang: string) => {
+    setBusy(lang);
+    try {
+      const r = await translateDefinition(def, lang);
+      if (r.error || !r.translation) { onMessage({ errors: [r.error ?? "Translation failed."] }); return; }
+      update((d) => { d.translations = { ...d.translations, [lang]: r.translation! }; });
+      onMessage({ ok: r.mode === "ai" ? `Translated into ${languageName(lang)}. Check it in Preview (language switcher) and fine-tune in the JSON tab under translations.${lang}.` : r.note ?? `AI isn't available, so the base text was copied into translations.${lang} — edit it in the JSON tab.` });
+    } catch (e) { onMessage({ errors: [(e as Error).message] }); } finally { setBusy(null); }
+  };
+  return (
+    <section className="card p-4 text-sm" data-testid="languages-panel">
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <span className="font-hand text-2xl">Languages</span>
+        <label className="flex items-center gap-1.5">Base language
+          <select className="input w-auto py-1 text-xs" value={base} onChange={(e) => update((d) => { d.baseLanguage = e.target.value; d.languages = (d.languages ?? []).filter((l) => l !== e.target.value); })}>
+            {Object.entries(LANGUAGE_NAMES).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+          </select>
+        </label>
+      </div>
+      {langs.length > 0 && (
+        <ul className="mb-2 space-y-1.5">{langs.map((l) => {
+          const missing = missingCount(def, l);
+          return (
+            <li key={l} className="flex flex-wrap items-center gap-2">
+              <span className="w-36 font-medium">{languageName(l)} <span className="text-xs text-stone-400">{l}</span></span>
+              <span className={`badge ${missing ? "bg-amber-100 text-amber-800" : "bg-emerald-100 text-emerald-800"}`}>{missing ? `${missing} untranslated` : "complete"}</span>
+              <button type="button" className="btn-secondary btn-sm" disabled={busy !== null} onClick={() => translate(l)}>{busy === l ? "Translating…" : "Translate with AI"}</button>
+              <button type="button" className="btn-secondary btn-sm" onClick={() => update((d) => { d.translations = { ...d.translations, [l]: seedTranslation(d, d.translations?.[l]) }; })} title="Fill untranslated strings with the base text so you can edit them in the JSON tab">Copy base text</button>
+              <button type="button" className="btn-danger btn-sm" onClick={() => update((d) => { d.languages = (d.languages ?? []).filter((x) => x !== l); if (d.translations) { delete d.translations[l]; if (!Object.keys(d.translations).length) delete d.translations; } if (!d.languages.length) delete d.languages; })}>Remove</button>
+            </li>
+          );
+        })}</ul>
+      )}
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="input w-auto py-1 text-xs" value={adding} onChange={(e) => setAdding(e.target.value)} aria-label="Add a language">
+          <option value="">Add a language…</option>
+          {Object.entries(LANGUAGE_NAMES).filter(([c]) => c !== base && !langs.includes(c)).map(([c, n]) => <option key={c} value={c}>{n}</option>)}
+        </select>
+        <button type="button" className="btn-secondary btn-sm" disabled={!normalizeLang(adding)} onClick={() => { const c = normalizeLang(adding); if (!c) return; update((d) => { d.languages = [...new Set([...(d.languages ?? []), c])]; }); setAdding(""); }}>Add</button>
+        <span className="text-xs text-stone-500">Respondents get a language switcher. Missing translations fall back to the base text; edit them in the JSON tab (<code>translations</code>).</span>
+      </div>
+    </section>
   );
 }

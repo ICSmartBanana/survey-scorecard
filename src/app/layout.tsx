@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { appName } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: "Assay — vendor data you can trust",
+  title: `${appName()} — vendor data you can trust`,
   description: "Collect, verify and rate vendor data with dynamic surveys and AI document extraction.",
 };
 

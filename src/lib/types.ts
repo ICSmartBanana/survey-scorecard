@@ -65,7 +65,32 @@ export interface TemplateSettings {
   showProgress?: boolean;  // progress bar
   thankYou?: string;       // message after submit
 }
-export interface TemplateDefinition { sections: Section[]; metrics: Metric[]; settings?: TemplateSettings }
+
+/** Per-question translated text; anything missing falls back to the base text. */
+export interface QuestionTranslation {
+  label?: string;
+  help?: string;
+  placeholder?: string;
+  options?: Record<string, string>; // option value -> label
+  rows?: Record<string, string>;    // matrix row value -> label
+}
+/** Overrides for one language. Keys are section ids / question keys of the base template. */
+export interface TemplateTranslation {
+  sections?: Record<string, { title?: string; description?: string }>;
+  questions?: Record<string, QuestionTranslation>;
+  thankYou?: string;
+}
+export interface TemplateDefinition {
+  sections: Section[];
+  metrics: Metric[];
+  settings?: TemplateSettings;
+  /** Language code of the base text (default "en"). */
+  baseLanguage?: string;
+  /** Extra languages respondents can switch to, e.g. ["fr", "de"]. */
+  languages?: string[];
+  /** language code -> overrides; missing strings fall back to the base text. */
+  translations?: Record<string, TemplateTranslation>;
+}
 
 export const OTHER = "__other";
 

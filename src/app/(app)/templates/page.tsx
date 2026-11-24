@@ -7,6 +7,7 @@ import { PageHeader, fmtDate } from "@/components/ui";
 import { createTemplate } from "./actions";
 import { GALLERY } from "@/lib/gallery";
 import { ImportForm } from "./import-form";
+import { GenerateForm } from "./generate-form";
 
 export default async function TemplatesPage() {
   const user = await requireUser();
@@ -17,6 +18,7 @@ export default async function TemplatesPage() {
       <PageHeader title="Survey templates" subtitle="Dynamic forms with any input type, conditional questions, formulas and AI document extraction. Published versions are frozen so history stays comparable." />
       {manage && (
         <div className="mb-6 grid gap-4 lg:grid-cols-2">
+          <GenerateForm />
           <form action={createTemplate} className="card space-y-3 p-4">
             <div className="font-hand text-2xl">New template</div>
             <input name="name" className="input" placeholder="e.g. Quarterly ESG questionnaire" required />
