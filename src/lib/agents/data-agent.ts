@@ -177,7 +177,7 @@ async function aiFill(missing: Question[], connectors: Conn[], ctx: SyncContext,
     description: "Call a connected REST system. Prefer a configured endpoint_id; otherwise pass a GET path relative to the connector's base URL. {{vendor.code}}, {{period.start}}, {{period.end}} are substituted.",
     input_schema: { type: "object", additionalProperties: false, required: ["connector_id", "endpoint_id", "path", "query"], properties: {
       connector_id: { type: "string", enum: rest.map((c) => c.id) }, endpoint_id: { anyOf: [{ type: "string" }, { type: "null" }] }, path: { anyOf: [{ type: "string" }, { type: "null" }] },
-      query: { anyOf: [{ type: "object", additionalProperties: { type: "string" } }, { type: "null" }] } } },
+      query: { anyOf: [{ type: "array", items: { type: "object", additionalProperties: false, required: ["name", "value"], properties: { name: { type: "string" }, value: { type: "string" } } } }, { type: "null" }], description: "Query-string parameters" } } },
   });
   if (agents.length) tools.push({
     name: "ask_agent", strict: true, description: "Ask a connected AI agent a question in plain language.",
@@ -224,12 +224,12 @@ ${connectors.map(describeConn).join("\n")}`;
       try {
         let out: unknown;
         if (call.name === "http_request") {
-          const i = call.input as { connector_id: string; endpoint_id: string | null; path: string | null; query: Record<string, string> | null };
+          const i = call.input as { connector_id: string; endpoint_id: string | null; path: string | null; query: { name: string; value: string }[] | null };
           const c = rest.find((x) => x.id === i.connector_id);
           if (!c) throw new Error("Unknown connector");
           const ep = i.endpoint_id ? c.endpoints.find((e) => e.id === i.endpoint_id) : undefined;
           if (!ep && !i.path) throw new Error("Give endpoint_id or path");
-          const r = await restCall(c, { method: ep?.method ?? "GET", path: ep?.path ?? i.path!, query: i.query ?? undefined }, ctx);
+          const r = await restCall(c, { method: ep?.method ?? "GET", path: ep?.path ?? i.path!, query: i.query ? Object.fromEntries(i.query.map((x) => [x.name, x.value])) : undefined }, ctx);
           L({ connector: c.name, action: `${ep?.method ?? "GET"} ${r.url}`, detail: `HTTP ${r.status} (agent)`, ok: r.ok });
           out = { status: r.status, data: r.data };
         } else if (call.name === "ask_agent") {
