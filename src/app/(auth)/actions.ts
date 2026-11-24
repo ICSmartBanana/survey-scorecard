@@ -9,8 +9,14 @@ export async function loginAction(_: unknown, form: FormData): Promise<{ error?:
   const slug = String(form.get("org") ?? "").trim().toLowerCase();
   const email = String(form.get("email") ?? "").trim().toLowerCase();
   const password = String(form.get("password") ?? "");
-  const org = await db.organization.findUnique({ where: { slug } });
-  if (!org) return { error: "Organization not found." };
+  let org = slug ? await db.organization.findUnique({ where: { slug } }) : null;
+  if (!slug) {
+    // No organization typed: infer it when the email belongs to exactly one organization.
+    const matches = await db.user.findMany({ where: { email, active: true }, select: { org: true }, take: 2 });
+    if (matches.length === 1) org = matches[0].org;
+    else if (matches.length > 1) return { error: "This email is used in several organizations — please enter the organization ID." };
+  }
+  if (!org) return { error: slug ? `No organization with ID "${slug}". Vendor users sign in with the ID of the company that invited them.` : "Invalid email or password." };
   const user = await db.user.findUnique({ where: { orgId_email: { orgId: org.id, email } } });
   if (!user || !user.active || !user.passwordHash || !(await verifyPassword(password, user.passwordHash))) return { error: "Invalid email or password." };
   if (org.ssoEnforced && !user.vendorId && user.role !== "OWNER") return { error: "Your organization requires single sign-on. Use “Continue with SSO”." };

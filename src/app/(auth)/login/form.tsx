@@ -9,8 +9,8 @@ export function LoginForm({ defaultOrg }: { defaultOrg: string }) {
   return (
     <form action={action} className="space-y-3">
       <div>
-        <label className="label" htmlFor="org">Organization</label>
-        <input id="org" name="org" className="input" placeholder="acme" value={org} onChange={(e) => setOrg(e.target.value)} required />
+        <label className="label" htmlFor="org">Organization ID <span className="font-normal normal-case text-stone-400">(optional)</span></label>
+        <input id="org" name="org" className="input" placeholder="e.g. acme — leave blank if unsure" value={org} onChange={(e) => setOrg(e.target.value)} />
       </div>
       <div>
         <label className="label" htmlFor="email">Work email</label>

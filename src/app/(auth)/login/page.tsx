@@ -35,13 +35,14 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         {demo() && (
           <div className="card mt-4 p-4 text-sm text-stone-600">
             <div className="font-hand text-2xl text-ink">Try the demo</div>
-            <p className="mt-1">Organization <code>acme</code>, password <code>{DEMO_PASSWORD}</code></p>
+            <p className="mt-1">Organization <code>acme</code> (also for vendor users), password <code>{DEMO_PASSWORD}</code> for every account</p>
             <ul className="mt-2 space-y-0.5 text-xs">
               <li><code>owner@acme.test</code> — owner, sees everything</li>
               <li><code>reviewer@acme.test</code> — reviews vendor submissions</li>
               <li><code>cfo@acme.test</code> — read-only viewer</li>
-              <li><code>admin@northwind.test</code> — vendor admin (supplier portal)</li>
-              <li><code>data@bluepeak.test</code> — vendor contributor (can fill, not submit)</li>
+              <li><code>buyer@acme.test</code> — manager · <code>admin@acme.test</code> — admin</li>
+              <li><code>admin@northwind.test</code>, <code>admin@zenith.test</code>, <code>admin@kaveri.test</code>, <code>admin@bluepeak.test</code> — vendor admins (supplier portal)</li>
+              <li><code>data@northwind.test</code>, <code>data@zenith.test</code>, <code>data@kaveri.test</code>, <code>data@bluepeak.test</code> — vendor contributors (can fill, not submit)</li>
             </ul>
           </div>
         )}
