@@ -22,15 +22,24 @@ It is generic by design: ESG / Scope 3 supplier data is the first use case, but 
 | **History & audit** | Every answer change recorded with source (vendor / ai / reviewer) and actor. Org-wide audit log. Retention ≥ 24 months enforced (configurable upward), including evidence files. |
 | **Notifications** | Invites, reminders, overdue, submitted (to reviewers), changes requested, approved, welcome. SMTP when `SMTP_URL` is set, otherwise recorded to the in-app Outbox. |
 
-## Quick start
+## Quick start (local)
 
 ```bash
 npm install
 cp .env.example .env          # set ANTHROPIC_API_KEY for AI extraction (otherwise heuristic demo mode)
-npm run db:push
+npm run db:local              # terminal 1: local Postgres-compatible DB (keep running)
+npm run db:push               # terminal 2: create tables
 npm run seed                  # demo org "acme" with 2 years of history
 npm run dev                   # http://localhost:3000/login?org=acme
 ```
+
+## Deploying (Netlify + any Postgres)
+
+- `netlify.toml` builds Next.js with `@netlify/plugin-nextjs`; a scheduled function calls `/api/cron` every 15 minutes and a background function seeds the demo.
+- Environment variables on Netlify: `DATABASE_URL` (Postgres; for Supabase use the **pooler** URL on port 6543 with `?pgbouncer=true&connection_limit=3&schema=assay`), `STORAGE_DRIVER=blobs`, `CRON_SECRET`, `APP_URL`, optional `DEMO_MODE=1`, `ANTHROPIC_API_KEY`, `SMTP_URL`.
+- Schema: apply `prisma/sql/0001_init.sql` to the target database (or `npm run db:push` against it).
+- Put the database in the same region as your functions (Netlify defaults to us-east-2) — cross-region round trips make every page slow.
+- `GET /api/health` reports database connectivity.
 
 Demo logins (password `demo-password-123`): `owner@acme.test`, `reviewer@acme.test`, `buyer@acme.test` (manager), `cfo@acme.test` (viewer), vendor users `admin@northwind.test`, `data@bluepeak.test` (contributor). The seed prints two open vendor survey links. Upload any electricity bill PDF to see prefill.
 
