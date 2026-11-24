@@ -6,7 +6,10 @@
  *   Operators: + - * / % ^  == != < <= > >=  && || !  ?:   (+ concatenates strings)
  *   Functions: min max abs round floor ceil sqrt log pow clamp if coalesce
  *              sum avg count len contains days score pct_change
+ *              ef(key) — emission factor from src/lib/emission-factors.ts, e.g. ef("grid_IN"); NaN if unknown
  */
+import { efValue } from "./emission-factors";
+
 type Node =
   | { t: "num"; v: number }
   | { t: "str"; v: string }
@@ -155,6 +158,7 @@ const FUNCS: Record<string, (...a: Val[]) => Val> = {
   },
   // score(q) — option score of a select/radio/checkbox answer; resolved via ctx.__scores
   score: () => NaN,
+  ef: (k) => efValue(k),
   pct_change: (cur, prev) => { const p = num(prev); return p === 0 ? NaN : ((num(cur) - p) / Math.abs(p)) * 100; },
 };
 

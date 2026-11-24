@@ -1,4 +1,5 @@
 import { db } from "./db";
+import { countryCode } from "./emission-factors";
 import { computeScore, type GroupDef, type ParamDef } from "./scoring";
 import type { Scoring, TemplateDefinition } from "./types";
 import type { Prisma } from "@prisma/client";
@@ -8,7 +9,7 @@ import { fireInBackground } from "./webhooks";
 export async function scoreSubmission(submissionId: string) {
   const sub = await db.submission.findUniqueOrThrow({
     where: { id: submissionId },
-    include: { campaign: { include: { templateVersion: true } } },
+    include: { campaign: { include: { templateVersion: true } }, vendor: { select: { name: true, code: true, category: true, country: true } } },
   });
   if (!sub.vendorId) return null; // public anonymous responses aren't vendor-rated
   const vendorId = sub.vendorId;
@@ -33,6 +34,8 @@ export async function scoreSubmission(submissionId: string) {
   const out = computeScore(def, pd, gd, sub.answers as Record<string, unknown>, {
     prev: { ...prevAnswers, ...prevCtx },
     period: { days, key: sub.periodKey },
+    // vendor.country is ISO alpha-2 where recognisable so formulas can do ef("grid_" + vendor.country)
+    vendor: sub.vendor ? { ...sub.vendor, country: countryCode(sub.vendor.country) ?? sub.vendor.country } : null,
   });
 
   const data = {
