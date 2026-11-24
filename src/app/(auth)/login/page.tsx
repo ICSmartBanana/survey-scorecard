@@ -1,19 +1,34 @@
 import Link from "next/link";
 import { LoginForm } from "./form";
 import { seedDemo, DEMO_PASSWORD } from "@/lib/demo-seed";
+import { db } from "@/lib/db";
 
 const demo = () => process.env.DEMO_MODE === "1";
 
 export default async function LoginPage({ searchParams }: { searchParams: Promise<{ org?: string; error?: string }> }) {
   const sp = await searchParams;
   // Public demo: create the sample organization the first time anyone opens it.
-  if (demo() && (sp.org ?? "acme") === "acme") await seedDemo({ reset: false });
+  let preparing = false;
+  if (demo() && (sp.org ?? "acme") === "acme") {
+    const ready = await db.organization.findUnique({ where: { slug: "acme" }, select: { id: true } });
+    if (!ready) {
+      preparing = true;
+      if (process.env.NETLIFY_SEED_IN_BACKGROUND !== "0" && process.env.URL) {
+        // Hosted: hand the slow seeding to a background function.
+        await fetch(`${process.env.URL}/.netlify/functions/seed-demo-background`, { method: "POST", headers: { authorization: `Bearer ${process.env.CRON_SECRET}` } }).catch(() => {});
+      } else {
+        await seedDemo({ reset: false });
+        preparing = false;
+      }
+    }
+  }
   return (
     <main className="flex min-h-screen items-center justify-center p-6">
       <div className="w-full max-w-sm">
         <Link href="/" className="font-hand mb-6 block text-center text-5xl font-bold text-brand-700">Assay</Link>
         <div className="card p-6">
           <h1 className="mb-4 text-3xl">Sign in to your organization</h1>
+          {preparing && <p className="mb-3 rounded-xl bg-butter p-3 text-sm text-amber-900">Setting up the demo organization with two years of sample data — this takes about two minutes on first visit. Refresh shortly.</p>}
           {sp.error && <p className="mb-3 rounded bg-red-50 p-2 text-sm text-red-700">{sp.error.replace(/_/g, " ")}</p>}
           <LoginForm defaultOrg={sp.org ?? ""} />
         </div>

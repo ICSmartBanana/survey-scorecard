@@ -17,7 +17,6 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.13.0",
     "@netlify/blobs": "^11.1.10",
-    "@netlify/database": "^2.0.3",
     "@prisma/client": "^6.19.3",
     "bcryptjs": "^3.0.3",
     "exceljs": "^4.4.0",

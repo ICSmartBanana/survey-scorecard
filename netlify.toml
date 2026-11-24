@@ -6,5 +6,7 @@
   NODE_VERSION = "22"
 
 [functions]
-  # Prisma's query engine + PDF reader must ship with the server function
-  included_files = ["node_modules/.prisma/client/**", "node_modules/@prisma/client/**"]
+  node_bundler = "esbuild"
+  external_node_modules = ["@prisma/client", "bcryptjs", "unpdf", "mammoth", "exceljs", "@netlify/blobs"]
+  # Prisma's generated client + query engine must ship with every function
+  included_files = ["node_modules/.prisma/client/**"]
