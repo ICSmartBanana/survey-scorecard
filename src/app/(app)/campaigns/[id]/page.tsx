@@ -46,8 +46,19 @@ export default async function CampaignPage({ params }: { params: Promise<{ id: s
           </div>
         </section>
       )}
-      {!periods.length && <div className="card p-6 text-sm text-stone-500">No requests issued yet — the first goes out on {fmtDate(c.startDate)}.</div>}
-      {periods.map((p) => {
+      {c.collector === "PUBLIC" && (
+        <section className="card mb-6 overflow-x-auto">
+          <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">Responses <span className="font-normal text-stone-500">· {c.submissions.filter((s) => ["SUBMITTED", "APPROVED"].includes(s.status)).length} completed, {c.submissions.filter((s) => !["SUBMITTED", "APPROVED"].includes(s.status)).length} in progress</span></h2>
+          <table className="table">
+            <thead><tr><th>Respondent</th><th>Status</th><th>Started</th><th>Submitted</th></tr></thead>
+            <tbody>{[...c.submissions].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).slice(0, 200).map((s) => (
+              <tr key={s.id}><td><Link href={`/reviews/${s.id}`} className="font-medium hover:underline">{respondentLabel(s)}</Link></td><td><StatusBadge status={s.status} /></td><td>{fmtDate(s.createdAt)}</td><td>{fmtDate(s.submittedAt)}</td></tr>
+            ))}{!c.submissions.length && <tr><td colSpan={4} className="text-sm text-stone-500">No responses yet — share the link above.</td></tr>}</tbody>
+          </table>
+        </section>
+      )}
+      {c.collector !== "PUBLIC" && !periods.length && <div className="card p-6 text-sm text-stone-500">No requests issued yet — the first goes out on {fmtDate(c.startDate)}.</div>}
+      {c.collector !== "PUBLIC" && periods.map((p) => {
         const subs = c.submissions.filter((s) => s.periodKey === p);
         return (
           <section key={p} className="card mb-6 overflow-x-auto">
