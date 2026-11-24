@@ -97,3 +97,103 @@ export function toCsv(header: string[], rows: unknown[][]) {
   const esc = (v: unknown) => { const s = String(v ?? ""); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   return [header, ...rows].map((r) => r.map(esc).join(",")).join("\n");
 }
+
+// ---------- Filters & cross-tabs ----------
+
+export const CHOICE_TYPES = ["radio", "select", "checkbox", "boolean"] as const;
+export const isChoice = (q: Question) => (CHOICE_TYPES as readonly string[]).includes(q.type);
+
+/** The answer options of a choice question (boolean -> Yes/No, plus "Other" when enabled). */
+export function choiceOptions(q: Question): { value: string; label: string }[] {
+  if (q.type === "boolean") return [{ value: "true", label: "Yes" }, { value: "false", label: "No" }];
+  return [...(q.options ?? []).map((o) => ({ value: o.value, label: o.label })), ...(q.allowOther ? [{ value: OTHER, label: "Other" }] : [])];
+}
+
+/** Values a response picked for a choice question, as strings (checkbox -> many). */
+export function picked(q: Question, answers: Record<string, unknown>): string[] {
+  const v = answers[q.key];
+  if (empty(v)) return [];
+  return (Array.isArray(v) ? v : [v]).map(String);
+}
+
+export interface ResultFilters {
+  /** only responses where question `key` has answer `value` (checkbox: includes it) */
+  answer?: { key: string; value: string };
+  /** inclusive YYYY-MM-DD bounds on submittedAt (UTC days) */
+  from?: string;
+  to?: string;
+}
+
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Read filters from URL search params (`fq=key:value`, `from`, `to`); invalid parts are ignored. */
+export function parseFilters(def: TemplateDefinition, sp: { get(k: string): string | null } | Record<string, string | undefined>): ResultFilters {
+  const get = (k: string) => (typeof (sp as { get?: unknown }).get === "function" ? (sp as { get(k: string): string | null }).get(k) : (sp as Record<string, string | undefined>)[k]) ?? "";
+  const f: ResultFilters = {};
+  const fq = get("fq");
+  const i = fq.indexOf(":");
+  if (i > 0) {
+    const key = fq.slice(0, i), value = fq.slice(i + 1);
+    const q = allQuestions(def).find((x) => x.key === key);
+    if (q && isChoice(q) && choiceOptions(q).some((o) => o.value === value)) f.answer = { key, value };
+  }
+  const from = get("from"), to = get("to");
+  if (DAY.test(from) && !Number.isNaN(Date.parse(from))) f.from = from;
+  if (DAY.test(to) && !Number.isNaN(Date.parse(to))) f.to = to;
+  return f;
+}
+
+/** Search-param form of the filters (for links such as exports). */
+export function filterParams(f: ResultFilters): Record<string, string> {
+  return { ...(f.answer ? { fq: `${f.answer.key}:${f.answer.value}` } : {}), ...(f.from ? { from: f.from } : {}), ...(f.to ? { to: f.to } : {}) };
+}
+
+/** Apply answer + submittedAt date filters. With a date filter, responses never submitted are excluded. */
+export function applyFilters<T extends { answers: unknown; submittedAt: Date | null }>(def: TemplateDefinition, subs: T[], f: ResultFilters): T[] {
+  const q = f.answer ? allQuestions(def).find((x) => x.key === f.answer!.key) : undefined;
+  const lo = f.from ? Date.parse(`${f.from}T00:00:00.000Z`) : null;
+  const hi = f.to ? Date.parse(`${f.to}T23:59:59.999Z`) : null;
+  return subs.filter((s) => {
+    if (q && !picked(q, (s.answers ?? {}) as Record<string, unknown>).includes(f.answer!.value)) return false;
+    if (lo !== null || hi !== null) {
+      if (!s.submittedAt) return false;
+      const t = s.submittedAt.getTime();
+      if (lo !== null && t < lo) return false;
+      if (hi !== null && t > hi) return false;
+    }
+    return true;
+  });
+}
+
+export interface CrossTab {
+  rows: { value: string; label: string; counts: number[]; total: number; pct: (number | null)[] }[];
+  columns: { value: string; label: string; total: number }[];
+  /** responses that answered both questions */
+  n: number;
+}
+
+/**
+ * Cross-tab of two choice questions: count of responses picking row option A and column option B.
+ * Multi-select answers count once per picked pair. Row % = count / responses in that row that answered the column question.
+ */
+export function crossTab(qa: Question, qb: Question, responses: Record<string, unknown>[]): CrossTab {
+  const ra = choiceOptions(qa), cb = choiceOptions(qb);
+  const counts = ra.map(() => cb.map(() => 0));
+  const rowN = ra.map(() => 0);
+  const colN = cb.map(() => 0);
+  let n = 0;
+  for (const r of responses) {
+    const a = picked(qa, r), b = picked(qb, r);
+    if (!a.length || !b.length) continue;
+    n++;
+    const ai = [...new Set(a)].map((v) => ra.findIndex((o) => o.value === v)).filter((x) => x >= 0);
+    const bi = [...new Set(b)].map((v) => cb.findIndex((o) => o.value === v)).filter((x) => x >= 0);
+    for (const i of ai) { rowN[i]++; for (const j of bi) counts[i][j]++; }
+    for (const j of bi) colN[j]++;
+  }
+  return {
+    n,
+    columns: cb.map((c, j) => ({ ...c, total: colN[j] })),
+    rows: ra.map((o, i) => ({ ...o, counts: counts[i], total: rowN[i], pct: counts[i].map((c) => (rowN[i] ? Math.round((c / rowN[i]) * 1000) / 10 : null)) })),
+  };
+}

@@ -1,4 +1,5 @@
 import { validate as validateFormula, evaluate, isTruthy } from "./formula";
+import { validateLanguages } from "./i18n";
 import { QUESTION_TYPES, allQuestions, type Question, type TemplateDefinition } from "./types";
 
 const KEY = /^[a-z][a-z0-9_]*$/;
@@ -44,6 +45,7 @@ export function validateTemplate(def: TemplateDefinition): string[] {
     }
   }
   for (const m of def.metrics ?? []) { const e = validateFormula(m.expression, keys); if (e) errs.push(`Metric "${m.key}": ${e}`); }
+  errs.push(...validateLanguages(def));
   return errs;
 }
 

@@ -1,5 +1,6 @@
 import nodemailer from "nodemailer";
 import { db } from "./db";
+import { appName, emailFooter, fromHeader, parseBranding } from "./brand";
 
 let transport: ReturnType<typeof nodemailer.createTransport> | null | undefined;
 function getTransport() {
@@ -20,10 +21,15 @@ const APP = () => process.env.APP_URL ?? "http://localhost:3000";
 export async function sendEmail(orgId: string, to: string, kind: string, subject: string, body: string) {
   const redirect = process.env.EMAIL_REDIRECT_TO?.trim();
   const deliverTo = redirect || to;
-  const deliverSubject = redirect ? `[Assay test → ${to}] ${subject}` : subject;
+  const org = await db.organization.findUnique({ where: { id: orgId }, select: { name: true, branding: true } }).catch(() => null);
+  const branding = parseBranding(org?.branding);
+  body = `${body.trimEnd()}\n\n${emailFooter(org?.name ?? "", branding)}`;
+  const deliverSubject = redirect ? `[${appName()} test → ${to}] ${subject}` : subject;
   const deliverBody = redirect ? `(Test mode: this email was meant for ${to}.)\n\n${body}` : body;
   const log = await db.emailLog.create({ data: { orgId, to, kind, subject, body } });
-  const from = process.env.EMAIL_FROM ?? "Assay <onboarding@resend.dev>";
+  const baseFrom = process.env.EMAIL_FROM ?? `${appName()} <onboarding@resend.dev>`;
+  const fromName = branding.emailFromName || branding.appName || (process.env.APP_NAME ? appName() : "");
+  const from = fromName ? fromHeader(baseFrom, fromName) : baseFrom;
   try {
     if (process.env.RESEND_API_KEY) {
       const r = await fetch("https://api.resend.com/emails", {
@@ -51,7 +57,7 @@ const fmt = (d: Date) => d.toISOString().slice(0, 10);
 export const templates = {
   invite: (o: { org: string; vendor: string; campaign: string; period: string; due: Date; token: string }) => ({
     subject: `${o.org}: please complete "${o.campaign}" (${o.period})`,
-    body: `Hello ${o.vendor} team,\n\n${o.org} has requested your ${o.period} data for "${o.campaign}".\nDue: ${fmt(o.due)}\n\nTip: upload your supporting documents first (bills, certificates, reports) — we'll pre-fill most of the form for you.\n\nOpen the survey: ${APP()}/s/${o.token}\n\n— Sent via Assay`,
+    body: `Hello ${o.vendor} team,\n\n${o.org} has requested your ${o.period} data for "${o.campaign}".\nDue: ${fmt(o.due)}\n\nTip: upload your supporting documents first (bills, certificates, reports) — we'll pre-fill most of the form for you.\n\nOpen the survey: ${APP()}/s/${o.token}`,
   }),
   reminder: (o: { org: string; campaign: string; period: string; due: Date; token: string; daysLeft: number }) => ({
     subject: `Reminder: "${o.campaign}" (${o.period}) due in ${o.daysLeft} day${o.daysLeft === 1 ? "" : "s"}`,
@@ -74,7 +80,7 @@ export const templates = {
     body: `${o.org} has approved your ${o.period} submission for "${o.campaign}". Thank you!`,
   }),
   welcome: (o: { org: string; name: string; loginUrl: string; tempPassword?: string }) => ({
-    subject: `You've been added to ${o.org} on Assay`,
-    body: `Hi ${o.name},\n\nYou now have access to ${o.org} on Assay.\nSign in: ${o.loginUrl}${o.tempPassword ? `\nTemporary password: ${o.tempPassword} (change it after signing in)` : ""}\n`,
+    subject: `You've been added to ${o.org} on ${appName()}`,
+    body: `Hi ${o.name},\n\nYou now have access to ${o.org} on ${appName()}.\nSign in: ${o.loginUrl}${o.tempPassword ? `\nTemporary password: ${o.tempPassword} (change it after signing in)` : ""}\n`,
   }),
 };

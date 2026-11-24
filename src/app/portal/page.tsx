@@ -8,6 +8,8 @@ import { VENDOR_ROLES, type Role } from "@/lib/types";
 import { StatusBadge, GradeBadge, fmtDate } from "@/components/ui";
 import { sendEmail, templates } from "@/lib/email";
 import { audit } from "@/lib/audit";
+import { brandStyle, parseBranding } from "@/lib/brand";
+import { BrandLogo } from "@/components/brand";
 
 async function inviteColleague(form: FormData) {
   "use server";
@@ -34,12 +36,13 @@ export default async function Portal() {
     db.submission.findMany({ where: { vendorId: u.vendorId, orgId: u.orgId }, orderBy: { periodEnd: "desc" }, include: { campaign: true, score: true } }),
     db.user.findMany({ where: { vendorId: u.vendorId }, orderBy: { name: "asc" } }),
   ]);
+  const branding = parseBranding(u.org.branding);
   const open = subs.filter((s) => ["PENDING", "IN_PROGRESS", "CHANGES_REQUESTED"].includes(s.status));
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen" style={brandStyle(branding)}>
       <header className="border-b border-line bg-white/60 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4">
-          <div><div className="text-xs font-semibold uppercase tracking-wide text-stone-500">{u.org.name} supplier portal</div><div className="font-hand text-3xl font-bold">{u.vendor?.name}</div></div>
+          <div className="flex items-center gap-4"><BrandLogo branding={branding} orgName={u.org.name} /><div><div className="text-xs font-semibold uppercase tracking-wide text-stone-500">{u.org.name} supplier portal</div><div className="font-hand text-3xl font-bold">{u.vendor?.name}</div></div></div>
           <div className="text-right text-sm"><div>{u.name} · {ROLE_LABELS[u.role as Role]}</div><form action="/api/auth/logout" method="post"><button className="text-xs text-stone-500 underline">Sign out</button></form></div>
         </div>
       </header>

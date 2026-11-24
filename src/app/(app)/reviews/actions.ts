@@ -8,6 +8,7 @@ import { scoreSubmission } from "@/lib/score-service";
 import { sendEmail, templates } from "@/lib/email";
 import { processAttachment } from "@/lib/agents/pipeline";
 import { runDataSync } from "@/lib/agents/data-agent";
+import { fireInBackground } from "@/lib/webhooks";
 import { allQuestions, type TemplateDefinition } from "@/lib/types";
 
 async function load(id: string) {
@@ -15,6 +16,10 @@ async function load(id: string) {
   const s = await db.submission.findFirstOrThrow({ where: { id, orgId: u.orgId }, include: { campaign: { include: { templateVersion: true } }, vendor: { include: { users: true } } } });
   return { u, s };
 }
+const hookData = (s: { id: string; campaignId: string; periodKey: string; campaign: { name: string }; vendor: { id: string; name: string; code: string | null } | null }) => ({
+  submissionId: s.id, campaignId: s.campaignId, campaignName: s.campaign.name, periodKey: s.periodKey,
+  vendor: s.vendor ? { id: s.vendor.id, name: s.vendor.name, code: s.vendor.code } : null,
+});
 const vendorEmails = (users: { email: string; active: boolean; role: string }[]) => users.filter((x) => x.active && x.role !== "VENDOR_VIEWER").map((x) => x.email);
 
 export async function approve(form: FormData) {
@@ -22,6 +27,7 @@ export async function approve(form: FormData) {
   await db.submission.update({ where: { id: s.id }, data: { status: "APPROVED", reviewedAt: new Date(), reviewedById: u.id, reviewNote: String(form.get("note") || "") || null } });
   await scoreSubmission(s.id);
   await audit(u.orgId, u.id, "submission.approved", "Submission", s.id);
+  fireInBackground(u.orgId, "submission.approved", { ...hookData(s), reviewedBy: u.email });
   const t = templates.approved({ org: u.org.name, campaign: s.campaign.name, period: s.periodKey });
   for (const e of vendorEmails(s.vendor?.users ?? [])) await sendEmail(u.orgId, e, "approved", t.subject, t.body);
   revalidatePath(`/reviews/${s.id}`);
@@ -32,6 +38,7 @@ export async function requestChanges(form: FormData) {
   const note = String(form.get("note") || "").trim() || "Please review and update your submission.";
   await db.submission.update({ where: { id: s.id }, data: { status: "CHANGES_REQUESTED", reviewedAt: new Date(), reviewedById: u.id, reviewNote: note } });
   await audit(u.orgId, u.id, "submission.changes_requested", "Submission", s.id, { note });
+  fireInBackground(u.orgId, "submission.changes_requested", { ...hookData(s), note, reviewedBy: u.email });
   const t = templates.changesRequested({ org: u.org.name, campaign: s.campaign.name, period: s.periodKey, note, token: s.accessToken });
   for (const e of vendorEmails(s.vendor?.users ?? [])) await sendEmail(u.orgId, e, "changes_requested", t.subject, t.body);
   revalidatePath(`/reviews/${s.id}`);

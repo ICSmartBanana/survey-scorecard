@@ -2,7 +2,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { requireUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { summarize, type Summary } from "@/lib/results";
+import { applyFilters, choiceOptions, crossTab, filterParams, isChoice, parseFilters, summarize, type CrossTab, type Summary } from "@/lib/results";
 import { allQuestions, type TemplateDefinition } from "@/lib/types";
 import { PageHeader } from "@/components/ui";
 
@@ -42,7 +42,25 @@ function SummaryView({ s }: { s: Summary }) {
   }
 }
 
-export default async function Results({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ period?: string; all?: string }> }) {
+function CrossTabView({ t, rowLabel, colLabel }: { t: CrossTab; rowLabel: string; colLabel: string }) {
+  if (!t.n) return <p className="text-sm text-stone-400">No responses answered both questions.</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="table" data-testid="crosstab">
+        <thead><tr><th className="text-xs">{rowLabel} ↓ · {colLabel} →</th>{t.columns.map((c) => <th key={c.value} className="text-center">{c.label}</th>)}<th className="text-right">Total</th></tr></thead>
+        <tbody>{t.rows.map((r) => (
+          <tr key={r.value}><td>{r.label}</td>
+            {r.counts.map((c, i) => <td key={i} className="text-center tabular-nums" style={r.pct[i] ? { background: `color-mix(in srgb, var(--color-brand-500) ${Math.round((r.pct[i] ?? 0) * 0.5)}%, transparent)` } : undefined}>{c}<div className="text-xs text-stone-500">{r.pct[i] === null ? "—" : `${r.pct[i]}%`}</div></td>)}
+            <td className="text-right tabular-nums">{r.total}</td></tr>
+        ))}</tbody>
+        <tfoot><tr><td className="text-xs text-stone-500">Total</td>{t.columns.map((c) => <td key={c.value} className="text-center tabular-nums text-xs text-stone-500">{c.total}</td>)}<td className="text-right tabular-nums">{t.n}</td></tr></tfoot>
+      </table>
+      <p className="mt-1 text-xs text-stone-500">Counts with row % (share of each row&apos;s respondents). Multiple-choice answers count once per option picked, so rows can exceed 100%.</p>
+    </div>
+  );
+}
+
+export default async function Results({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<{ period?: string; all?: string; fq?: string; from?: string; to?: string; xa?: string; xb?: string }> }) {
   const user = await requireUser();
   const { id } = await params;
   const sp = await searchParams;
@@ -51,26 +69,57 @@ export default async function Results({ params, searchParams }: { params: Promis
   const statuses = sp.all ? undefined : { in: ["SUBMITTED", "APPROVED"] };
   const periods = c.collector === "VENDORS" ? [...new Set((await db.submission.findMany({ where: { campaignId: id }, select: { periodKey: true }, orderBy: { periodEnd: "desc" } })).map((p) => p.periodKey))] : [];
   const period = sp.period ?? "";
-  const subs = await db.submission.findMany({ where: { campaignId: id, ...(statuses ? { status: statuses } : {}), ...(period ? { periodKey: period } : {}) }, select: { answers: true } });
   const def = c.templateVersion.definition as unknown as TemplateDefinition;
+  const filters = parseFilters(def, sp);
+  const allSubs = await db.submission.findMany({ where: { campaignId: id, orgId: user.orgId, ...(statuses ? { status: statuses } : {}), ...(period ? { periodKey: period } : {}) }, select: { answers: true, submittedAt: true } });
+  const subs = applyFilters(def, allSubs, filters);
   const responses = subs.map((s) => s.answers as Record<string, unknown>);
-  const q = (extra: Record<string, string>) => `?${new URLSearchParams({ ...(period ? { period } : {}), ...(sp.all ? { all: "1" } : {}), ...extra })}`;
+  const q = (extra: Record<string, string>) => `?${new URLSearchParams({ ...(period ? { period } : {}), ...(sp.all ? { all: "1" } : {}), ...filterParams(filters), ...extra })}`;
+  const choiceQs = allQuestions(def).filter(isChoice);
+  const xa = choiceQs.find((x) => x.key === sp.xa), xb = choiceQs.find((x) => x.key === sp.xb);
+  const filtered = !!(filters.answer || filters.from || filters.to);
+  const plain = (s: string) => s.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, "[$1]");
   return (
     <>
-      <PageHeader title="Results" subtitle={<><Link href={`/campaigns/${id}`} className="underline">{c.name}</Link> · {responses.length} {sp.all ? "responses (incl. in progress)" : "completed responses"}</>}
+      <PageHeader title="Results" subtitle={<><Link href={`/campaigns/${id}`} className="underline">{c.name}</Link> · {responses.length} {sp.all ? "responses (incl. in progress)" : "completed responses"}{filtered && ` (filtered from ${allSubs.length})`}</>}
         actions={<>
           <a className="btn-secondary" href={`/api/campaigns/${id}/export${q({ format: "csv" })}`}>Export CSV</a>
           <a className="btn-secondary" href={`/api/campaigns/${id}/export${q({ format: "xlsx" })}`}>Export Excel</a>
         </>} />
-      <form className="mb-6 flex flex-wrap items-center gap-3 text-sm">
-        {periods.length > 0 && <select name="period" defaultValue={period} className="input w-44"><option value="">All periods</option>{periods.map((p) => <option key={p}>{p}</option>)}</select>}
-        <label className="flex items-center gap-1.5"><input type="checkbox" name="all" value="1" defaultChecked={!!sp.all} /> Include in-progress</label>
-        <button className="btn-secondary btn-sm">Apply</button>
+      <form className="card mb-6 space-y-3 p-4 text-sm">
+        <div className="flex flex-wrap items-end gap-3">
+          {periods.length > 0 && <div><label className="label">Period</label><select name="period" defaultValue={period} className="input w-44"><option value="">All periods</option>{periods.map((p) => <option key={p}>{p}</option>)}</select></div>}
+          {choiceQs.length > 0 && (
+            <div className="min-w-56 flex-1"><label className="label" htmlFor="fq">Only responses where</label>
+              <select id="fq" name="fq" defaultValue={filters.answer ? `${filters.answer.key}:${filters.answer.value}` : ""} className="input">
+                <option value="">Any answer</option>
+                {choiceQs.map((cq) => <optgroup key={cq.key} label={plain(cq.label)}>{choiceOptions(cq).map((o) => <option key={o.value} value={`${cq.key}:${o.value}`}>{plain(cq.label).slice(0, 40)} = {o.label}</option>)}</optgroup>)}
+              </select>
+            </div>
+          )}
+          <div><label className="label" htmlFor="from">Submitted from</label><input id="from" type="date" name="from" defaultValue={filters.from} className="input w-40" /></div>
+          <div><label className="label" htmlFor="to">to</label><input id="to" type="date" name="to" defaultValue={filters.to} className="input w-40" /></div>
+          <label className="flex items-center gap-1.5 pb-2"><input type="checkbox" name="all" value="1" defaultChecked={!!sp.all} /> Include in-progress</label>
+        </div>
+        {choiceQs.length > 1 && (
+          <div className="flex flex-wrap items-end gap-3">
+            <div className="min-w-48 flex-1"><label className="label" htmlFor="xa">Cross-tab rows</label><select id="xa" name="xa" defaultValue={xa?.key ?? ""} className="input"><option value="">—</option>{choiceQs.map((cq) => <option key={cq.key} value={cq.key}>{plain(cq.label)}</option>)}</select></div>
+            <div className="min-w-48 flex-1"><label className="label" htmlFor="xb">by columns</label><select id="xb" name="xb" defaultValue={xb?.key ?? ""} className="input"><option value="">—</option>{choiceQs.map((cq) => <option key={cq.key} value={cq.key}>{plain(cq.label)}</option>)}</select></div>
+          </div>
+        )}
+        <div className="flex gap-2"><button className="btn-primary btn-sm">Apply</button>{(filtered || xa || xb) && <Link className="btn-secondary btn-sm" href={`/campaigns/${id}/results${period || sp.all ? `?${new URLSearchParams({ ...(period ? { period } : {}), ...(sp.all ? { all: "1" } : {}) })}` : ""}`}>Clear filters</Link>}</div>
       </form>
+      {xa && xb && xa.key !== xb.key && (
+        <section className="card mb-4 p-4">
+          <h2 className="text-2xl">Cross-tab: {plain(xa.label)} × {plain(xb.label)}</h2>
+          <p className="mb-3 text-xs text-stone-500">{responses.length} responses after filters</p>
+          <CrossTabView t={crossTab(xa, xb, responses)} rowLabel={plain(xa.label)} colLabel={plain(xb.label)} />
+        </section>
+      )}
       <div className="space-y-4">
         {allQuestions(def).filter((x) => x.type !== "computed").map((qq) => (
           <section key={qq.key} className="card p-4">
-            <h2 className="text-2xl">{qq.label.replace(/\{\{\s*([a-z0-9_]+)\s*\}\}/g, "[$1]")}</h2>
+            <h2 className="text-2xl">{plain(qq.label)}</h2>
             <p className="mb-3 text-xs text-stone-500">{qq.type}{qq.answeredBy === "org" ? " · from connected systems" : ""}</p>
             <SummaryView s={summarize(qq, responses)} />
           </section>

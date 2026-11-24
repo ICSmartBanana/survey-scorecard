@@ -3,19 +3,26 @@ import { accessByToken, attachmentView } from "@/lib/survey-access";
 import { SurveyForm } from "@/components/survey-form";
 import { StatusBadge, fmtDate } from "@/components/ui";
 import type { TemplateDefinition } from "@/lib/types";
+import { brandStyle, displayName, parseBranding } from "@/lib/brand";
+import { BrandLogo } from "@/components/brand";
 
 export default async function SurveyPage({ params }: { params: Promise<{ token: string }> }) {
   const a = await accessByToken((await params).token);
   if (!a) notFound();
   const { sub } = a;
+  const branding = parseBranding(sub.org.branding);
+  const orgSettings = (sub.org.settings ?? {}) as { defaultLanguage?: string };
   return (
-    <div className="min-h-screen">
+    <div className="min-h-screen" style={brandStyle(branding)}>
       <header className="border-b border-line bg-white/60 backdrop-blur">
         <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-2 px-4 py-4">
+          <div className="flex items-center gap-4">
+          <BrandLogo branding={branding} orgName={sub.org.name} />
           <div>
             <div className="text-xs font-bold uppercase tracking-wide text-stone-500">{sub.org.name} requests</div>
             <h1 className="text-4xl leading-tight">{sub.campaign.name}</h1>
             <div className="text-sm text-stone-500">{sub.vendor ? `${sub.vendor.name} · period ${sub.periodKey}` : "Response"} ({fmtDate(sub.periodStart)} – {fmtDate(sub.periodEnd)}) · due {fmtDate(sub.dueDate)}</div>
+          </div>
           </div>
           <StatusBadge status={sub.status} />
         </div>
@@ -27,8 +34,9 @@ export default async function SurveyPage({ params }: { params: Promise<{ token: 
           definition={sub.campaign.templateVersion.definition as unknown as TemplateDefinition}
           initialAnswers={sub.answers as Record<string, unknown>} initialMeta={sub.answerMeta as never}
           attachments={sub.attachments.map(attachmentView)} readOnly={!a.canFill} canSubmit={a.canSubmit}
+          orgName={sub.org.name} defaultLanguage={typeof orgSettings.defaultLanguage === "string" ? orgSettings.defaultLanguage : null}
         />
-        <p className="mt-8 text-center text-xs text-stone-400">Powered by Assay · your documents are only shared with {sub.org.name}</p>
+        <p className="mt-8 text-center text-xs text-stone-400">Powered by {displayName(branding)} · your documents are only shared with {sub.org.name}</p>
       </main>
     </div>
   );

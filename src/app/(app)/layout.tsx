@@ -4,9 +4,11 @@ import { can } from "@/lib/rbac";
 import { ROLE_LABELS } from "@/lib/rbac";
 import type { Role } from "@/lib/types";
 import { NavLink } from "@/components/nav-link";
+import { displayName, parseBranding } from "@/lib/brand";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   const user = await requireUser();
+  const product = displayName(parseBranding(user.org.branding));
   const nav = [
     { href: "/dashboard", label: "Dashboard", show: true },
     { href: "/vendors", label: "Vendors", show: true },
@@ -25,7 +27,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     <div className="flex min-h-screen">
       <aside className="print:hidden sticky top-0 hidden h-screen w-60 shrink-0 flex-col border-r border-line bg-white/55 backdrop-blur-md md:flex">
         <div className="px-5 py-5">
-          <Link href="/dashboard" className="font-hand text-3xl font-bold text-brand-700">Assay</Link>
+          <Link href="/dashboard" className="font-hand text-3xl font-bold text-brand-700">{product}</Link>
           <div className="mt-0.5 truncate text-xs text-stone-500">{user.org.name}</div>
         </div>
         <nav className="flex-1 space-y-0.5 px-3">
@@ -39,7 +41,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       </aside>
       <div className="min-w-0 flex-1">
         <div className="flex items-center justify-between border-b border-line bg-white/70 px-4 py-3 backdrop-blur md:hidden print:hidden">
-          <Link href="/dashboard" className="font-hand text-2xl font-bold text-brand-700">Assay</Link>
+          <Link href="/dashboard" className="font-hand text-2xl font-bold text-brand-700">{product}</Link>
           <details className="relative">
             <summary className="btn-secondary btn-sm list-none">Menu</summary>
             <div className="absolute right-0 z-10 mt-1 w-56 rounded-2xl border border-line bg-white p-2 shadow-lg">
