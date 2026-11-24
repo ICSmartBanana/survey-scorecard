@@ -17,6 +17,8 @@ model Organization {
   slug            String   @unique
   retentionMonths Int      @default(24) // never allowed below 24
   ssoEnforced     Boolean  @default(false)
+  branding        Json? // { logoUrl, primaryColor, accentColor, emailFromName, appName }
+  settings        Json? // misc org settings, e.g. { defaultLanguage, crossCheckTolerancePct }
   createdAt       DateTime @default(now())
 
   users       User[]
@@ -34,6 +36,7 @@ model Organization {
   fields      FieldDefinition[]
   connectors  Connector[]
   syncRuns    SyncRun[]
+  webhooks    Webhook[]
 }
 
 /// Users of the org (internal) AND users belonging to a vendor (vendorId set).
@@ -398,4 +401,22 @@ model SyncRun {
   submission   Submission?  @relation(fields: [submissionId], references: [id], onDelete: Cascade)
 
   @@index([submissionId])
+}
+
+/// Outgoing webhook: POSTs signed JSON to a customer URL on selected events.
+/// events: ["submission.submitted", "submission.approved", "submission.changes_requested", "score.updated", "connector.sync_completed"]
+model Webhook {
+  id             String       @id @default(cuid())
+  orgId          String
+  url            String
+  events         Json
+  secret         String // HMAC-SHA256 signing secret (shown once)
+  active         Boolean      @default(true)
+  lastDeliveryAt DateTime?
+  lastStatus     Int?
+  lastError      String?
+  createdAt      DateTime     @default(now())
+  org            Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+
+  @@index([orgId])
 }
