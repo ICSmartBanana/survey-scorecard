@@ -1,5 +1,6 @@
 import { STARTER_TEMPLATE } from "./starter";
 import type { TemplateDefinition } from "./types";
+import { BRSR_CORE_VALUE_CHAIN, CBAM_SUPPLIER, SUPPLIER_CONDUCT, SUPPLIER_GHG, VSME_BASIC } from "./gallery-regulatory";
 
 const likert = [
   { value: "1", label: "Very poor", score: 0 }, { value: "2", label: "Poor", score: 25 }, { value: "3", label: "OK", score: 50 },
@@ -91,4 +92,10 @@ export const GALLERY: { key: string; name: string; description: string; definiti
   { key: "supplier_quality", name: "Supplier quality review", description: "Quality data pulled from your systems (QMS, VMS, agents) + the supplier's view.", definition: SUPPLIER_QUALITY },
   { key: "customer_nps", name: "Customer satisfaction (NPS)", description: "NPS, Likert grid, ranking, piping — share via public link / QR.", definition: CUSTOMER_NPS },
   { key: "supplier_onboarding", name: "Supplier onboarding & compliance", description: "Company details + insurance certificate with AI expiry checks.", definition: SUPPLIER_ONBOARDING },
+  // Regulatory supplier data requests — sources and adaptation notes in docs/templates.md
+  { key: "vsme_basic", name: "VSME basic module (EU SME sustainability)", description: "EU VSME B1–B11 datapoints — the most a CSRD company may ask value-chain SMEs under the Omnibus I cap. Energy bills pre-fill B3.", definition: VSME_BASIC },
+  { key: "brsr_core_value_chain", name: "BRSR Core — value chain partner data", description: "India SEBI BRSR Core attributes for value-chain partners: GHG, energy, water, waste, safety, gender wages, MSME sourcing, intensities.", definition: BRSR_CORE_VALUE_CHAIN },
+  { key: "cbam_supplier", name: "CBAM supplier data pack (EU importer → non-EU producer)", description: "Definitive-period CBAM data: installation, CN codes, production route, direct/indirect embedded emissions, precursors, carbon price paid, verification report extraction.", definition: CBAM_SUPPLIER },
+  { key: "supplier_ghg", name: "Supplier energy & GHG (Scope 3 cat. 1 supplier-specific)", description: "Electricity and fuel use → Scope 1/2 calculated with the built-in emission-factor library, allocated to your purchases.", definition: SUPPLIER_GHG },
+  { key: "supplier_conduct", name: "Supplier code of conduct & human-rights due diligence", description: "Policies, risk assessment, forced/child labour controls, grievance mechanism, social audits with report extraction.", definition: SUPPLIER_CONDUCT },
 ];
