@@ -1,6 +1,7 @@
 import { db } from "./db";
 import { currentUser } from "./auth";
 import { can, isVendorRole } from "./rbac";
+import { REVIEWER_ONLY_CHECKS } from "./agents/verify";
 
 export const EDITABLE = ["PENDING", "IN_PROGRESS", "CHANGES_REQUESTED"];
 
@@ -26,6 +27,22 @@ export async function accessByToken(token: string) {
   return { sub, actorId, canFill: editable && can(role, "vendor.fill"), canSubmit: editable && can(role, "vendor.submit") };
 }
 
-export function attachmentView(a: { id: string; questionKey: string; filename: string; status: string; agent: string | null; summary: string | null; documentType: string | null; extraction: unknown; checks: unknown; error: string | null }) {
-  return { id: a.id, questionKey: a.questionKey, filename: a.filename, status: a.status, agent: a.agent, summary: a.summary, documentType: a.documentType, extraction: a.extraction as never, checks: a.checks as never, error: a.error };
+/**
+ * Client view of an attachment. Vendors (the default) don't see reviewer-only checks — duplicate and
+ * forensic signals name other vendors or reveal what we look for — nor the stored fingerprint/forensics.
+ */
+type AttachmentRow = { id: string; questionKey: string; filename: string; status: string; agent: string | null; summary: string | null; documentType: string | null; extraction: unknown; checks: unknown; error: string | null };
+export const reviewerAttachmentView = (a: AttachmentRow) => view(a, true);
+export const attachmentView = (a: AttachmentRow) => view(a, false);
+function view(a: AttachmentRow, reviewer: boolean) {
+  let extraction = a.extraction, checks = a.checks;
+  if (!reviewer) {
+    if (extraction && typeof extraction === "object") {
+      const { fingerprint: _f, forensics: _x, ...rest } = extraction as Record<string, unknown>;
+      void _f; void _x;
+      extraction = rest;
+    }
+    if (Array.isArray(checks)) checks = (checks as { code: string }[]).filter((c) => !REVIEWER_ONLY_CHECKS.has(c.code));
+  }
+  return { id: a.id, questionKey: a.questionKey, filename: a.filename, status: a.status, agent: a.agent, summary: a.summary, documentType: a.documentType, extraction: extraction as never, checks: checks as never, error: a.error };
 }

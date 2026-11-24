@@ -10,7 +10,25 @@ import { allQuestions, type TemplateDefinition } from "../types";
 import { normalize } from "./readers";
 import { extract, type DictionaryEntry } from "./extractor";
 import { convert } from "../units";
-import { verify } from "./verify";
+import { verify, integrityChecks } from "./verify";
+import { documentForensics, type ForensicReport } from "./forensics";
+import { fingerprint, findNearDuplicates, type Fingerprint, type NearDuplicate } from "./fingerprint";
+
+const NEAR_DUP_CANDIDATES = 1000;
+
+/** Text fingerprint of this document vs. the org's recent documents (other vendors or other periods). */
+async function nearDuplicates(orgId: string, att: { id: string; sha256: string }, self: { vendorId: string | null; periodKey: string }, fp: Fingerprint | null): Promise<NearDuplicate[]> {
+  if (!fp) return [];
+  const rows = await db.attachment.findMany({
+    where: { id: { not: att.id }, status: "EXTRACTED", submission: { orgId } },
+    orderBy: { createdAt: "desc" }, take: NEAR_DUP_CANDIDATES,
+    select: { id: true, sha256: true, extraction: true, submission: { select: { vendorId: true, periodKey: true, vendor: { select: { name: true } } } } },
+  });
+  return findNearDuplicates(fp, { sha256: att.sha256, ...self }, rows.map((r) => ({
+    id: r.id, sha256: r.sha256, vendorId: r.submission.vendorId, vendorName: r.submission.vendor?.name ?? null, periodKey: r.submission.periodKey,
+    fingerprint: (r.extraction as { fingerprint?: unknown } | null)?.fingerprint,
+  })));
+}
 
 export async function processAttachment(attachmentId: string) {
   const att = await db.attachment.findUniqueOrThrow({
@@ -26,8 +44,21 @@ export async function processAttachment(attachmentId: string) {
   try {
     const data = await getObject(att.storagePath);
     const doc = await normalize(data, att.filename, att.mimeType);
+    // Integrity signals for reviewers: editing-tool metadata / incremental saves, and reused documents.
+    const forensics: ForensicReport = await documentForensics(data, att.filename, att.mimeType).catch(() => ({ kind: "other" as const, signals: [] }));
+    const fp = fingerprint(doc.text);
+    const near = await nearDuplicates(sub.orgId, att, { vendorId: sub.vendorId, periodKey: sub.periodKey }, fp);
     if (!schema || !schema.fields.length) {
-      await db.attachment.update({ where: { id: att.id }, data: { status: "EXTRACTED", agent: doc.agent, summary: doc.text.slice(0, 280) || "Stored (no extraction schema).", checks: [] } });
+      const checks = integrityChecks({ forensics: forensics.signals, nearDuplicates: near });
+      await db.attachment.update({
+        where: { id: att.id },
+        data: {
+          status: "EXTRACTED", agent: doc.agent, summary: doc.text.slice(0, 280) || "Stored (no extraction schema).",
+          extraction: { fingerprint: fp, forensics } as unknown as Prisma.InputJsonValue,
+          checks: checks as unknown as Prisma.InputJsonValue,
+          ...(checks.length ? { reviewStatus: "PENDING" } : {}),
+        },
+      });
       return;
     }
     // Enrich the schema from the org's data dictionary: units + synonyms of the questions each field fills.
@@ -56,13 +87,14 @@ export async function processAttachment(attachmentId: string) {
       result, schema: enriched, vendorName: sub.vendor?.name ?? "", period: { start: sub.periodStart, end: sub.periodEnd },
       duplicateOf: dups.filter((d) => d.submissionId !== sub.id).map((d) => ({ submissionId: d.submissionId, periodKey: d.submission.periodKey, vendorName: d.submission.vendor?.name ?? "a public respondent" })),
       previous: (prevSub?.answers as Record<string, unknown>) ?? {},
+      forensics: forensics.signals, nearDuplicates: near,
     });
 
     await db.attachment.update({
       where: { id: att.id },
       data: {
         status: "EXTRACTED", agent: doc.agent, summary: result.summary, documentType: result.documentType,
-        extraction: { ...result, notes: doc.notes } as unknown as Prisma.InputJsonValue,
+        extraction: { ...result, notes: doc.notes, fingerprint: fp, forensics } as unknown as Prisma.InputJsonValue,
         checks: checks as unknown as Prisma.InputJsonValue,
         reviewStatus: needsReview ? "PENDING" : "ACCEPTED",
       },

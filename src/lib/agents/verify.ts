@@ -6,6 +6,7 @@
 import { evaluate, isTruthy } from "../formula";
 import type { ExtractionSchema } from "../types";
 import type { ExtractionResult } from "./extractor";
+import { nearDuplicateMessage, type NearDuplicate } from "./fingerprint";
 
 export type CheckLevel = "pass" | "warn" | "fail";
 export interface Check { code: string; level: CheckLevel; message: string }
@@ -39,6 +40,19 @@ export interface VerifyInput {
   period: { start: Date; end: Date };
   duplicateOf: { submissionId: string; periodKey: string; vendorName: string }[];
   previous: Record<string, unknown>; // previous period's answers, keyed by question key
+  forensics?: string[]; // tampering signals from forensics.ts (reviewer hints, never rejections)
+  nearDuplicates?: NearDuplicate[]; // text-fingerprint matches from fingerprint.ts
+}
+
+/** Checks that are useful to reviewers but must not be shown to vendors (they name other vendors or reveal what we look for). */
+export const REVIEWER_ONLY_CHECKS = new Set(["duplicate", "near_duplicate", "forensics"]);
+
+/** Signals that apply to every file, with or without an extraction schema. */
+export function integrityChecks(i: { forensics?: string[]; nearDuplicates?: NearDuplicate[] }): Check[] {
+  return [
+    ...(i.forensics ?? []).map((message) => ({ code: "forensics", level: "warn" as const, message })),
+    ...(i.nearDuplicates ?? []).map((d) => ({ code: "near_duplicate", level: "warn" as const, message: nearDuplicateMessage(d) })),
+  ];
 }
 
 export function verify(i: VerifyInput): { checks: Check[]; needsReview: boolean } {
@@ -101,6 +115,7 @@ export function verify(i: VerifyInput): { checks: Check[]; needsReview: boolean 
 
   for (const d of i.duplicateOf)
     checks.push({ code: "duplicate", level: "fail", message: `Identical file was already submitted by ${d.vendorName} for ${d.periodKey}.` });
+  checks.push(...integrityChecks(i));
 
   for (const f of i.schema.fields) {
     const c = i.result.fields[f.key]?.converted;
