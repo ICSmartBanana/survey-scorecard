@@ -20,6 +20,9 @@ It is generic by design: ESG / Scope 3 supplier data is the first use case, but 
 | **Verification** | Expected document type, required fields, low confidence, document date inside the reporting period, account holder ≈ vendor name, custom consistency rules (formulas over extracted fields), change vs. last period above a threshold, exact-duplicate files across vendors/periods. Clean documents are auto-accepted; flagged ones go to the review queue. |
 | **Human in the loop** | Review queue with flags, evidence viewer, accept/reject per document, reviewer corrections, request-changes loop, approve → score. |
 | **History & audit** | Every answer change recorded with source (vendor / ai / reviewer) and actor. Org-wide audit log. Retention ≥ 24 months enforced (configurable upward), including evidence files. |
+| **Connected systems** | Connect any number of **REST APIs** (API key, bearer, basic, OAuth 2 client-credentials, OAuth 2 sign-in-and-approve with PKCE), **MCP servers** and **AI agents** (A2A or plain HTTP). Questions marked *answered by our systems* are filled by the **data agent**: fixed mappings first (JSON paths, MCP tool calls, agent questions — no AI needed), then Claude with tools (REST calls, agent questions, MCP via Claude's MCP connector) for anything unmapped. Every value records its source; credentials are AES-GCM encrypted; private-network targets are blocked; read-only. Built-in demo QMS (REST+OAuth), VMS (MCP) and procurement agent (A2A). |
+| **Data dictionary** | Canonical fields with units and synonyms. Document extraction matches labels by meaning ("Units consumed" = electricity kWh), converts units (MWh→kWh, m³→litres…), lists *discovered* facts beyond the schema with suggested fields, and fills matching empty questions. Reviewers map or promote discovered facts; mappings become synonyms. |
+| **Survey features** | Matrix/Likert, ranking, slider, NPS, star rating, time, "Other (please specify)", randomized options, one-section-per-page with progress bar, piping (`{{question_key}}` in labels), custom thank-you, public anonymous link + QR code with response limit, close date and tracking variables (`?v_source=…`), results analytics (charts, NPS, matrix, ranking), CSV/Excel export, question library, template gallery. |
 | **Notifications** | Invites, reminders, overdue, submitted (to reviewers), changes requested, approved, welcome. SMTP when `SMTP_URL` is set, otherwise recorded to the in-app Outbox. |
 
 ## Quick start (local)
@@ -36,7 +39,7 @@ npm run dev                   # http://localhost:3000/login?org=acme
 ## Deploying (Netlify + any Postgres)
 
 - `netlify.toml` builds Next.js with `@netlify/plugin-nextjs`; a scheduled function calls `/api/cron` every 15 minutes and a background function seeds the demo.
-- Environment variables on Netlify: `DATABASE_URL` (Postgres; for Supabase use the **pooler** URL on port 6543 with `?pgbouncer=true&connection_limit=3&schema=assay`), `STORAGE_DRIVER=blobs`, `CRON_SECRET`, `APP_URL`, optional `DEMO_MODE=1`, `ANTHROPIC_API_KEY`, `SMTP_URL`.
+- Environment variables on Netlify: `CONNECTOR_SECRET_KEY` (encrypts connector credentials — required), `DATABASE_URL` (Postgres; for Supabase use the **pooler** URL on port 6543 with `?pgbouncer=true&connection_limit=3&schema=assay`), `STORAGE_DRIVER=blobs`, `CRON_SECRET`, `APP_URL`, optional `DEMO_MODE=1`, `ANTHROPIC_API_KEY`, `SMTP_URL`.
 - Schema: apply `prisma/sql/0001_init.sql` to the target database (or `npm run db:push` against it).
 - Put the database in the same region as your functions (Netlify defaults to us-east-2) — cross-region round trips make every page slow.
 - `GET /api/health` reports database connectivity.
