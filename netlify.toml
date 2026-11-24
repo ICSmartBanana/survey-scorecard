@@ -10,3 +10,6 @@
   external_node_modules = ["@prisma/client", "bcryptjs", "unpdf", "mammoth", "exceljs", "@netlify/blobs"]
   # Prisma's generated client + query engine must ship with every function
   included_files = ["node_modules/.prisma/client/**"]
+
+[[plugins]]
+  package = "@netlify/plugin-nextjs"
