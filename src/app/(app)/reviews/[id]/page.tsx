@@ -7,6 +7,7 @@ import { isVisible } from "@/lib/validate-template";
 import { respondentLabel, type Question, type TemplateDefinition } from "@/lib/types";
 import { PageHeader, StatusBadge, GradeBadge, fmtDate } from "@/components/ui";
 import { AttachmentCard } from "@/components/survey-form";
+import { Hint } from "@/components/guide";
 import { reviewerAttachmentView } from "@/lib/survey-access";
 import { mapDiscovered, addDiscoveredAsField } from "../../fields/actions";
 import type { Discovered } from "@/lib/agents/extractor";
@@ -44,6 +45,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
   const metrics = s.score?.metrics as Record<string, number | null> | undefined;
   const checks = crossChecks(def, answers, meta, crossCheckTolerance(user.org.settings));
   const failedChecks = checks.filter((c) => !c.ok);
+  const firstAtt = s.attachments[0]?.id;
 
   return (
     <>
@@ -51,8 +53,11 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
         subtitle={<><Link href={`/campaigns/${s.campaignId}`} className="underline">{s.campaign.name}</Link> · due {fmtDate(s.dueDate)} · submitted {fmtDate(s.submittedAt)} · <a className="underline" href={`/s/${s.accessToken}`} target="_blank">vendor view</a></>}
         actions={<StatusBadge status={s.status} />} />
 
+      {review && s.status === "SUBMITTED" && (
+        <Hint id="review-howto" className="mb-4">Check the answers below — tags show where each came from (<b>AI</b> = read from a document; hover for the quote). Then press <b>Approve &amp; score</b>, or write a note and press <b>Request changes</b>.</Hint>
+      )}
       {review && (
-        <div className="card mb-6 flex flex-wrap items-end gap-3 p-4">
+        <div data-tour="review-actions" className="card mb-6 flex flex-wrap items-end gap-3 p-4">
           <form action={approve} className="flex flex-1 flex-wrap items-end gap-2">
             <input type="hidden" name="id" value={s.id} />
             <div className="min-w-64 flex-1"><label className="label">Note to vendor (optional for approval, required for changes)</label><input name="note" className="input" defaultValue={s.reviewNote ?? ""} /></div>
@@ -65,7 +70,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
       )}
 
       <div className="grid gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div data-tour="review-answers" className="space-y-6 lg:col-span-2">
           {def.sections.map((sec) => {
             const qs = sec.questions.filter((q) => isVisible(q, answers));
             if (!qs.length) return null;
@@ -83,8 +88,8 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                       {q.type === "file" ? (
                         <div className="mt-2 space-y-2">
                           {s.attachments.filter((a) => a.questionKey === q.key).map((a) => (
-                            <div key={a.id}>
-                              <AttachmentCard a={reviewerAttachmentView(a)} href={`/api/files/${a.id}`} />
+                            <div key={a.id} data-tour={a.id === firstAtt ? "review-evidence" : undefined}>
+                              <AttachmentCard a={reviewerAttachmentView(a)} href={`/api/files/${a.id}`} hideDiscovered labels={Object.fromEntries((q.extraction?.fields ?? []).map((f) => [f.key, f.label]))} />
                               {review && (
                                 <div className="mt-1 flex items-center gap-2 text-xs">
                                   <span className="text-stone-500">Evidence review:</span><StatusBadge status={a.reviewStatus} />
@@ -94,7 +99,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
                                 </div>
                               )}
                               {((a.extraction as { discovered?: Discovered[] } | null)?.discovered ?? []).length > 0 && (
-                                <details className="mt-2 rounded-xl bg-lavender/40 p-2 text-xs">
+                                <details open className="mt-2 rounded-xl bg-lavender/40 p-2 text-xs">
                                   <summary className="cursor-pointer font-semibold">Also found on this document ({(a.extraction as unknown as { discovered: Discovered[] }).discovered.length})</summary>
                                   <table className="mt-1 w-full">
                                     <tbody>{(a.extraction as unknown as { discovered: Discovered[] }).discovered.map((d, i) => (
@@ -144,7 +149,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
 
         <aside className="space-y-6">
           {checks.length > 0 && (
-            <section className={`card p-4 ${failedChecks.length ? "border-red-200" : ""}`} id="cross-checks">
+            <section data-tour="review-crosschecks" className={`card p-4 ${failedChecks.length ? "border-red-200" : ""}`} id="cross-checks">
               <h2 className="font-hand text-2xl">Cross-checks</h2>
               <p className="mb-2 text-xs text-stone-500">Supplier-reported figures vs. our systems for the same data field · tolerance ±{checks[0].tolerancePct}%</p>
               <ul className="space-y-2 text-sm">{checks.map((c) => (
@@ -155,7 +160,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
               </ul>
             </section>
           )}
-          <section className="card p-4">
+          <section data-tour="review-score" className="card p-4">
             <h2 className="font-hand text-2xl">Score</h2>
             {s.score ? (
               <>
@@ -177,7 +182,7 @@ export default async function ReviewPage({ params }: { params: Promise<{ id: str
               ))}
             </section>
           )}
-          <section className="card p-4">
+          <section data-tour="review-history" className="card p-4">
             <h2 className="mb-2 font-hand text-2xl">Answer history</h2>
             <ol className="space-y-2 text-xs">{s.history.map((h) => (
               <li key={h.id} className="border-l-2 border-line pl-2">

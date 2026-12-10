@@ -19,10 +19,10 @@ export default async function CampaignsPage() {
       <PageHeader title="Surveys & schedules" subtitle="Each schedule sends a template to many vendors every month, quarter or year, with reminders and overdue notices."
         actions={manage && <>
           <form action={runNow}><button className="btn-secondary" title="The scheduler also runs automatically">Run scheduler now</button></form>
-          <Link href="/campaigns/new" className="btn-primary">New schedule</Link>
+          <Link data-tour="campaigns-new" href="/campaigns/new" className="btn-primary">New schedule</Link>
         </>} />
       {campaigns.length ? (
-        <div className="card overflow-x-auto">
+        <div data-tour="campaigns-list" className="card overflow-x-auto">
           <table className="table">
             <thead><tr><th>Name</th><th>Template</th><th>Frequency</th><th>Vendors</th><th>Responses</th><th>Started</th><th>Status</th></tr></thead>
             <tbody>{campaigns.map((c) => {

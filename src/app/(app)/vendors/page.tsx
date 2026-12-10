@@ -28,7 +28,7 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
       />
       {manage && (
         <div className="mb-6 grid gap-4 lg:grid-cols-2">
-          <form action={createVendor} className="card grid grid-cols-2 gap-3 p-4">
+          <form data-tour="vendors-add" action={createVendor} className="card grid grid-cols-2 gap-3 p-4">
             <div className="font-hand col-span-2 text-2xl">Add a vendor</div>
             <input name="name" className="input col-span-2" placeholder="Vendor name" required />
             <input name="code" className="input" placeholder="Vendor code (optional)" />
@@ -37,12 +37,12 @@ export default async function VendorsPage({ searchParams }: { searchParams: Prom
             <input name="contactEmail" type="email" className="input" placeholder="Contact email (gets vendor admin)" />
             <button className="btn-primary col-span-2">Add vendor</button>
           </form>
-          <CsvImport action={importVendors} title="Bulk import vendors" columns="name, code, category, country, contact_email, contact_name" />
+          <div data-tour="vendors-import"><CsvImport action={importVendors} title="Bulk import vendors" columns="name, code, category, country, contact_email, contact_name" /></div>
         </div>
       )}
       <form className="mb-3"><input name="q" defaultValue={q} className="input max-w-xs" placeholder="Search vendors…" /></form>
       {vendors.length ? (
-        <div className="card overflow-x-auto">
+        <div data-tour="vendors-table" className="card overflow-x-auto">
           <table className="table">
             <thead><tr><th>Vendor</th><th>Category</th><th>Users</th><th>Requests</th><th>Latest score</th><th>Status</th></tr></thead>
             <tbody>{vendors.map((v) => (

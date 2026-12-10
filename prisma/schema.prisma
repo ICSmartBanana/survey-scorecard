@@ -54,6 +54,7 @@ model User {
   active       Boolean   @default(true)
   externalId   String? // SCIM / IdP subject
   lastLoginAt  DateTime?
+  preferences  Json? // { hints, surveyView, toursDone } — see src/lib/preferences.ts
   createdAt    DateTime  @default(now())
 
   org      Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)

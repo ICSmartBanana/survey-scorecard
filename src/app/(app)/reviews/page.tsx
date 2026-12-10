@@ -21,7 +21,7 @@ export default async function ReviewsPage({ searchParams }: { searchParams: Prom
       <PageHeader title="Review queue" subtitle="AI has read every attachment; items with flags need a human look." />
       <div className="mb-4 flex gap-1">{TABS.map(([k, l]) => <Link key={k} href={`/reviews?status=${k}`} className={`rounded-xl px-3 py-1.5 text-sm ${status === k ? "bg-brand-600 text-white" : "bg-white text-stone-700 hover:bg-stone-100"}`}>{l}</Link>)}</div>
       {subs.length ? (
-        <div className="card overflow-x-auto">
+        <div data-tour="reviews-list" className="card overflow-x-auto">
           <table className="table">
             <thead><tr><th>Vendor</th><th>Survey</th><th>Period</th><th>Submitted</th><th>Flags</th><th>Status</th></tr></thead>
             <tbody>{subs.map((s) => {

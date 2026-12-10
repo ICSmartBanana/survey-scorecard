@@ -31,7 +31,7 @@ export default async function Dashboard({ searchParams }: { searchParams: Promis
       {sp.welcome && <div className="card mb-6 border-brand-100 bg-brand-50 p-4 text-sm">Welcome! We created a starter rating framework and a <Link className="underline" href="/templates">“Monthly ESG &amp; performance”</Link> template. Next: <Link className="underline" href="/vendors">add vendors</Link>, then <Link className="underline" href="/campaigns/new">schedule a survey</Link>.</div>}
       {sp.denied && <div className="card mb-6 border-red-200 bg-red-50 p-3 text-sm text-red-800">You don&apos;t have permission for that page.</div>}
       <PageHeader title="Dashboard" subtitle={`${user.org.name} · vendor data health at a glance`} />
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      <div data-tour="dash-stats" className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Stat label="Active vendors" value={vendors} />
         <Stat label="Response rate" value={allTotal ? `${Math.round((submittedTotal / allTotal) * 100)}%` : "—"} hint={`${submittedTotal} of ${allTotal} requests`} />
         <Stat label="Awaiting review" value={toReview} hint={<Link href="/reviews" className="underline">Open queue</Link>} />

@@ -1,16 +1,23 @@
 "use client";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { allQuestions, OTHER, type Option, type Question, type TemplateDefinition } from "@/lib/types";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { allQuestions, OTHER, type Option, type Question, type Section, type TemplateDefinition } from "@/lib/types";
 import { isVisible } from "@/lib/validate-template";
 import { evaluate } from "@/lib/formula";
 import { availableLanguages, languageName, localize, pickLanguage } from "@/lib/i18n";
+import { Hint } from "@/components/guide";
+import type { SurveyView } from "@/lib/preferences";
 
+interface DiscoveredView { label: string; value: string; unit: string | null; evidence: string | null; suggestedField?: string | null }
 export interface AttachmentView {
   id: string; questionKey: string; filename: string; status: string; agent?: string | null; summary?: string | null;
-  documentType?: string | null; extraction?: { fields?: Record<string, { value: unknown; confidence: number; evidence: string | null }> } | null;
+  documentType?: string | null;
+  extraction?: { fields?: Record<string, { value: unknown; confidence: number; evidence: string | null; unit?: string | null }>; discovered?: DiscoveredView[] } | null;
   checks?: { code: string; level: "pass" | "warn" | "fail"; message: string }[] | null; error?: string | null;
 }
 type Meta = Record<string, { source: string; filename?: string; confidence?: number; evidence?: string | null; connector?: string; connectorName?: string; owner?: "org" | "vendor" }>;
+type Step = { kind: "docs" } | { kind: "q"; q: Question; section: Section } | { kind: "review" };
+const stepKey = (s: Step) => (s.kind === "q" ? `q:${s.q.key}` : s.kind);
+const LS_VIEW = "survey:view";
 
 export function SurveyForm(p: {
   mode: "preview" | "live"; token?: string; definition: TemplateDefinition;
@@ -21,6 +28,9 @@ export function SurveyForm(p: {
   defaultLanguage?: string | null;
   /** Names of the respondent's own active connected systems; shows "Fill from my connected systems". */
   vendorSystems?: string[];
+  /** The signed-in user's preferred view; people answering by link keep their choice in this browser. */
+  initialView?: SurveyView;
+  signedIn?: boolean;
 }) {
   const langs = availableLanguages(p.definition);
   const [lang, setLang] = useState(() => pickLanguage(p.definition, { orgDefault: p.defaultLanguage }));
@@ -45,6 +55,19 @@ export function SurveyForm(p: {
   const [page, setPage] = useState(0);
   const settings = def.settings ?? {};
   const ro = !!p.readOnly || submitted;
+
+  // View: one question at a time (default — simplest) or the whole form. Read-only surveys open as the form.
+  const [view, setViewState] = useState<SurveyView>(() => (p.readOnly || p.status === "SUBMITTED" || p.status === "APPROVED" ? "form" : p.initialView ?? "cards"));
+  useEffect(() => {
+    if (p.signedIn || p.readOnly || submitted) return;
+    try { const v = localStorage.getItem(LS_VIEW); if (v === "cards" || v === "form") setViewState(v); } catch { /* ignore */ }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
+  }, []);
+  const setView = (v: SurveyView) => {
+    setViewState(v);
+    try { localStorage.setItem(LS_VIEW, v); } catch { /* ignore */ }
+    if (p.signedIn) fetch("/api/me/preferences", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ surveyView: v }) }).catch(() => {});
+  };
 
   const flush = useCallback(async () => {
     if (inflight.current) await inflight.current; // never let a submit overtake a save
@@ -157,6 +180,43 @@ export function SurveyForm(p: {
     if (r.ok) setAtts((a) => a.filter((x) => x.id !== id));
   };
 
+  const extractionQs = allQuestions(def).filter((q) => q.type === "file" && q.extraction && isVisible(q, answers));
+  const attsFor = (k: string) => atts.filter((a) => a.questionKey === k);
+  const visibleSections = def.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers)));
+  const vendorQs = visibleSections.flatMap((sec) => sec.questions).filter((q) => isVisible(q, answers) && q.answeredBy !== "org" && q.type !== "computed");
+  const answered = (q: Question) => (q.type === "file" ? attsFor(q.key).length > 0 : !isEmptyAnswer(answers[q.key]));
+  const done = vendorQs.filter(answered).length;
+  const missing = vendorQs.filter((q) => q.required && !answered(q));
+
+  // ---- Card view: documents first, then one question per card, then review & submit.
+  const hasDocsStep = !ro && (extractionQs.length > 0 || !!p.vendorSystems?.length);
+  const steps: Step[] = [
+    ...(hasDocsStep ? [{ kind: "docs" } as Step] : []),
+    ...visibleSections.flatMap((section) => section.questions
+      .filter((q) => isVisible(q, answers) && q.answeredBy !== "org" && q.type !== "computed" && !(hasDocsStep && q.type === "file" && q.extraction))
+      .map((q) => ({ kind: "q", q, section }) as Step)),
+    { kind: "review" },
+  ];
+  const [cur, setCur] = useState<string>(() => stepKey(steps[0]));
+  const lastIdx = useRef(0);
+  let idx = steps.findIndex((s) => stepKey(s) === cur);
+  if (idx < 0) idx = Math.min(lastIdx.current, steps.length - 1); // the question was hidden by a branching answer
+  lastIdx.current = idx;
+  const step = steps[idx];
+  const qSteps = steps.filter((s) => s.kind === "q");
+  const qNumber = step.kind === "q" ? qSteps.findIndex((s) => stepKey(s) === stepKey(step)) + 1 : 0;
+  const cardTop = useRef<HTMLDivElement>(null);
+  const go = (i: number) => {
+    const t = steps[Math.max(0, Math.min(steps.length - 1, i))];
+    setCur(stepKey(t));
+    requestAnimationFrame(() => {
+      const el = cardTop.current;
+      if (el && el.getBoundingClientRect().top < 0) el.scrollIntoView({ behavior: "smooth", block: "start" });
+      el?.querySelector<HTMLElement>("input:not([type=hidden]):not([type=file]), textarea, select")?.focus({ preventScroll: true });
+    });
+  };
+  const goTo = (key: string) => { const i = steps.findIndex((s) => stepKey(s) === key); if (i >= 0) go(i); };
+
   const submit = async () => {
     if (timer.current) clearTimeout(timer.current);
     await flush();
@@ -166,121 +226,246 @@ export function SurveyForm(p: {
       setErrors(body.errors ?? {});
       setSubmitMsg(body.error ?? "Please fix the highlighted questions.");
       const first = Object.keys(body.errors ?? {})[0];
-      if (first && settings.paged) {
-        const idx = def.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers))).findIndex((sec) => sec.questions.some((q) => q.key === first));
-        if (idx >= 0) setPage(idx);
+      if (view === "cards") setCur("review");
+      else if (first && settings.paged) {
+        const i = visibleSections.findIndex((sec) => sec.questions.some((q) => q.key === first));
+        if (i >= 0) setPage(i);
       }
       return;
     }
     setSubmitted(true);
+    setViewState("form");
     setSubmitMsg(settings.thankYou?.trim() || "Submitted. Thank you — the requesting team has been notified.");
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const extractionQs = allQuestions(def).filter((q) => q.type === "file" && q.extraction && isVisible(q, answers));
-  const attsFor = (k: string) => atts.filter((a) => a.questionKey === k);
+  const labelFor = (k: string) => allQuestions(def).find((q) => q.key === k)?.label;
+  const fieldLabels = Object.fromEntries(extractionQs.flatMap((q) => (q.extraction?.fields ?? []).map((f) => [f.key, f.label])));
+  const fieldTargets = Object.fromEntries(extractionQs.flatMap((q) => (q.extraction?.fields ?? []).filter((f) => f.prefill).map((f) => [f.key, labelFor(f.prefill!) ?? f.prefill!])));
+  const readAtts = atts.filter((a) => extractionQs.some((q) => q.key === a.questionKey));
 
-  return (
-    <div className="space-y-6" lang={lang}>
-      {langs.length > 0 && (
-        <div className="flex justify-end">
-          <label className="flex items-center gap-2 text-sm text-stone-600">
-            <span aria-hidden>🌐</span><span className="sr-only">Language</span>
-            <select data-testid="survey-language" className="input w-auto py-1" value={lang} onChange={(e) => { setLang(e.target.value); setLangTouched(true); }}>
-              {langs.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
-            </select>
-          </label>
+  /** One question: label, help, input, where its value came from, and any error. */
+  const renderQuestion = (q: Question, big = false) => (
+    <div key={q.key} id={`q-${q.key}`}>
+      <label className={`mb-1 block ${big ? "text-2xl font-semibold leading-snug" : "text-sm font-semibold"}`}>{pipe(q.label, def, answers)}{q.required && q.answeredBy !== "org" && <span className="text-red-600"> *</span>}{q.unit && <span className="font-normal text-stone-500"> ({q.unit})</span>}</label>
+      {q.help && <p className={`mb-1.5 text-stone-500 ${big ? "text-sm" : "text-xs"}`}>{pipe(q.help, def, answers)}</p>}
+      {q.answeredBy === "org" ? (
+        <div className="rounded-xl border border-dashed border-line bg-sky/40 px-3 py-2 text-sm">
+          {isEmptyAnswer(answers[q.key]) ? <span className="text-stone-500">Provided by {p.orgName ?? "the requesting company"}&apos;s systems</span> : <><span className="font-semibold">{displayValue(q, answers[q.key])}</span> <span className="text-xs text-stone-500">· from {p.orgName ?? "the requesting company"}&apos;s systems</span></>}
+        </div>
+      ) : q.type === "file" ? (
+        <div className="space-y-2">
+          {!ro && (big ? <DropZone q={q} onFiles={(f) => upload(q, f)} count={attsFor(q.key).length} /> : <input type="file" multiple={q.multiple} accept={q.accept?.map((a) => `.${a}`).join(",")} onChange={(e) => { upload(q, e.target.files); e.target.value = ""; }} className="block text-sm" />)}
+          {attsFor(q.key).map((a) => <AttachmentCard key={a.id} a={a} token={p.token} labels={Object.fromEntries((q.extraction?.fields ?? []).map((f) => [f.key, f.label]))} onRemove={ro ? undefined : () => removeAtt(a.id)} />)}
+        </div>
+      ) : (
+        <div className={big ? "pt-1" : ""}>
+          <Field q={q} value={answers[q.key]} other={answers[`${q.key}__other`]} onOther={(v) => setAnswer(`${q.key}__other`, v)} onChange={(v) => setAnswer(q.key, v)} readOnly={ro} answers={answers} seed={p.seed ?? p.token ?? "preview"} />
         </div>
       )}
+      {meta[q.key]?.source === "ai" && (
+        <p className={`mt-2 rounded-lg bg-brand-50 px-2 py-1 text-xs text-brand-700 ${big ? "" : "inline-block"}`}>✦ We filled this from <b>{meta[q.key].filename ?? "your document"}</b>{meta[q.key].confidence !== undefined && ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}% sure`}{meta[q.key].evidence && <span className="text-stone-500"> · it says “{meta[q.key].evidence}”</span>}{!ro && " — check it, change it if it's wrong"}</p>
+      )}
+      {meta[q.key]?.source === "connector" && q.answeredBy !== "org" && !isEmptyAnswer(answers[q.key]) && (
+        <p className="mt-1 text-xs text-sky-800">⇄ Filled from {meta[q.key].owner === "vendor" ? (meta[q.key].connectorName ?? meta[q.key].connector?.split(" · ")[0] ?? "your connected systems") : `${p.orgName ?? "the requesting company"}'s systems`}{!ro && " · you can edit this"}{meta[q.key].owner === "vendor" && meta[q.key].evidence && <span className="text-stone-500"> · {meta[q.key].evidence}</span>}</p>
+      )}
+      {errors[q.key] && <p className="mt-1 text-xs text-red-700">{errors[q.key]}</p>}
+    </div>
+  );
+
+  const uploadBoxes = (
+    <div className="grid gap-3 md:grid-cols-2" data-tour="survey-upload">
+      {extractionQs.map((q) => <DropZone key={q.key} q={q} onFiles={(f) => upload(q, f)} count={attsFor(q.key).length} error={errors[q.key]} />)}
+    </div>
+  );
+  const systemsBox = !!p.vendorSystems?.length && !ro && (
+    <section data-tour="survey-systems" className="card flex flex-wrap items-center justify-between gap-3 border-sky-200 bg-sky/30 p-4">
+      <div className="text-sm">
+        <div className="font-semibold">Fill from your connected systems</div>
+        <div className="text-stone-600">Pull your figures from {p.vendorSystems.join(", ")}. Values you typed yourself are kept.</div>
+        {syncMsg && <div className={`mt-1 text-xs ${syncMsg.ok ? "text-emerald-700" : "text-red-700"}`}>{syncMsg.text}{syncMsg.problems?.map((x, i) => <div key={i} className="text-stone-500">{x}</div>)}</div>}
+      </div>
+      <button type="button" className="btn-primary" disabled={syncing} onClick={fillFromSystems}>{syncing ? "Fetching…" : "⇄ Fill from my connected systems"}</button>
+    </section>
+  );
+  const readPanel = readAtts.length > 0 && (
+    <ExtractedPanel atts={readAtts} labels={fieldLabels} targets={fieldTargets} token={p.token} onRemove={ro ? undefined : removeAtt} />
+  );
+  const progress = (label: string) => vendorQs.length > 0 && (
+    <div data-tour="survey-progress">
+      <div className="mb-1 flex justify-between text-xs text-stone-500"><span>{label}</span><span>{done} of {vendorQs.length} answered</span></div>
+      <div className="h-2 overflow-hidden rounded-full bg-stone-100"><div className="h-full rounded-full bg-brand-500 transition-all" style={{ width: `${Math.round((done / vendorQs.length) * 100)}%` }} /></div>
+    </div>
+  );
+
+  const toolbar = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <div role="radiogroup" aria-label="How to show the questions" data-tour="survey-view-toggle" className="inline-flex rounded-full border border-line bg-white p-0.5 text-sm">
+        {([["cards", "One at a time"], ["form", "Whole form"]] as const).map(([v, l]) => (
+          <button key={v} type="button" role="radio" aria-checked={view === v} data-testid={`view-${v}`} onClick={() => setView(v)}
+            className={`rounded-full px-3 py-1 ${view === v ? "bg-mint font-semibold text-brand-700" : "text-stone-600 hover:bg-stone-50"}`}>{l}</button>
+        ))}
+      </div>
+      {langs.length > 0 && (
+        <label className="flex items-center gap-2 text-sm text-stone-600">
+          <span aria-hidden>🌐</span><span className="sr-only">Language</span>
+          <select data-testid="survey-language" className="input w-auto py-1" value={lang} onChange={(e) => { setLang(e.target.value); setLangTouched(true); }}>
+            {langs.map((l) => <option key={l} value={l}>{languageName(l)}</option>)}
+          </select>
+        </label>
+      )}
+    </div>
+  );
+
+  const saveText = busy ? "Reading your documents…" : saveState === "saving" ? "Saving…" : saveState === "saved" ? "✓ All changes saved" : saveState === "error" ? "Couldn't save — check your connection" : "Changes save automatically";
+
+  // ---------------- Card view ----------------
+  if (view === "cards") {
+    const isLastQ = idx === steps.length - 2;
+    const firstAiCard = qSteps.find((s) => s.kind === "q" && meta[s.q.key]?.source === "ai");
+    return (
+      <div className="space-y-5" lang={lang}>
+        {toolbar}
+        <div ref={cardTop} className="scroll-mt-4" />
+        {step.kind !== "review" && progress(step.kind === "q" ? `Question ${qNumber} of ${qSteps.length}` : "Before you start")}
+
+        {step.kind === "docs" && (
+          <section className="card space-y-4 p-5 md:p-7" data-tour="survey-card">
+            <div>
+              <div className="text-xs font-bold uppercase tracking-wide text-brand-700">Step 1</div>
+              <h2 className="text-3xl leading-tight">Start with your documents</h2>
+              <p className="mt-1 text-sm text-stone-600">Upload the files below and we&apos;ll read them and fill in the answers for you. You check everything before it&apos;s sent. No files to hand? Just press <b>Next</b> and type your answers.</p>
+            </div>
+            <Hint id="survey-docs-first">Drag a file onto a box, or click the box to choose one. You can add more later.</Hint>
+            {extractionQs.length > 0 && uploadBoxes}
+            {busy && <p className="animate-pulse text-sm text-brand-700">Reading your documents… you can carry on — answers appear as soon as they&apos;re ready.</p>}
+            {readPanel}
+            {systemsBox}
+          </section>
+        )}
+
+        {step.kind === "q" && (
+          <section className="card p-5 md:p-8" data-tour="survey-card" onKeyDown={(e) => {
+            if (e.key === "Enter" && !e.shiftKey && (e.target as HTMLElement).tagName === "INPUT" && (e.target as HTMLInputElement).type !== "file") { e.preventDefault(); go(idx + 1); }
+          }}>
+            <div className="mb-3 text-xs font-bold uppercase tracking-wide text-stone-500">{step.section.title}</div>
+            {firstAiCard && stepKey(firstAiCard) === stepKey(step) && !ro && <Hint id="survey-check-prefill" className="mb-3">✦ means we filled this in from your document. If it&apos;s right, just press <b>Next</b>. If not, change it.</Hint>}
+            {renderQuestion(step.q, true)}
+          </section>
+        )}
+
+        {step.kind === "review" && (
+          <section className="card p-5 md:p-7" data-tour="survey-card">
+            <h2 className="text-3xl leading-tight">{ro ? "Your answers" : "Check and submit"}</h2>
+            {!ro && <p className="mt-1 text-sm text-stone-600">{missing.length ? <span className="font-semibold text-red-700">{missing.length} required question{missing.length === 1 ? "" : "s"} still need{missing.length === 1 ? "s" : ""} an answer.</span> : "Everything required is answered."} Press <b>Edit</b> to change anything.</p>}
+            {!ro && missing.length > 0 && <Hint id="survey-review" className="mt-3">Rows in red still need an answer. Press <b>Edit</b> on a row to jump straight to it.</Hint>}
+            <div className="mt-4 space-y-5">
+              {visibleSections.map((sec) => {
+                const qs = sec.questions.filter((q) => isVisible(q, answers) && q.type !== "computed");
+                if (!qs.length) return null;
+                return (
+                  <div key={sec.id}>
+                    <div className="mb-1 font-hand text-2xl">{sec.title}</div>
+                    <ul className="divide-y divide-line/60 rounded-2xl border border-line">
+                      {qs.map((q) => {
+                        const need = q.answeredBy !== "org" && q.required && !answered(q);
+                        const editable = !ro && q.answeredBy !== "org" && steps.some((s) => stepKey(s) === `q:${q.key}`);
+                        const fileQ = q.type === "file";
+                        return (
+                          <li key={q.key} className={`flex flex-wrap items-start justify-between gap-2 px-3 py-2 text-sm ${need || errors[q.key] ? "bg-rose-50" : ""}`}>
+                            <div className="min-w-0 flex-1">
+                              <div className="text-stone-600">{pipe(q.label, def, answers)}</div>
+                              <div className="font-semibold">
+                                {fileQ ? (attsFor(q.key).length ? attsFor(q.key).map((a) => a.filename).join(", ") : <span className="font-normal text-stone-400">No file</span>) : answered(q) ? displayValue(q, answers[q.key]) : <span className={need ? "text-red-700" : "font-normal text-stone-400"}>{need ? "Needs an answer" : "—"}</span>}
+                                {meta[q.key]?.source === "ai" && <span className="ml-1 text-xs font-normal text-brand-700">✦ from your document</span>}
+                                {q.answeredBy === "org" && <span className="ml-1 text-xs font-normal text-stone-500">from {p.orgName ?? "the requesting company"}&apos;s systems</span>}
+                              </div>
+                              {errors[q.key] && <div className="text-xs text-red-700">{errors[q.key]}</div>}
+                            </div>
+                            {editable && <button type="button" className="btn-secondary btn-sm" onClick={() => goTo(`q:${q.key}`)}>Edit</button>}
+                            {!editable && !ro && fileQ && hasDocsStep && q.extraction && <button type="button" className="btn-secondary btn-sm" onClick={() => goTo("docs")}>Edit</button>}
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })}
+            </div>
+            {readPanel && <div className="mt-5">{readPanel}</div>}
+            {p.mode === "live" && !ro && (
+              <div className="mt-6 flex flex-wrap items-center justify-end gap-3 border-t border-line pt-4">
+                {submitMsg && !submitted && <span className="text-sm text-red-700">{submitMsg}</span>}
+                {p.canSubmit !== false
+                  ? <button className="btn-primary px-8 py-3 text-lg" data-tour="survey-submit" onClick={submit} disabled={busy}>{busy ? "Reading documents…" : "Submit ✓"}</button>
+                  : <span className="text-sm text-stone-500">A vendor admin submits this survey.</span>}
+              </div>
+            )}
+          </section>
+        )}
+
+        <nav className="flex items-center justify-between gap-2">
+          <button type="button" className="btn-secondary" disabled={idx === 0} onClick={() => go(idx - 1)}>← Back</button>
+          {qSteps.length > 1 && step.kind === "q" && (
+            <select aria-label="Jump to a question" className="input w-auto max-w-[45%] py-1 text-sm" value={cur} onChange={(e) => setCur(e.target.value)}>
+              {steps.map((s) => <option key={stepKey(s)} value={stepKey(s)}>{s.kind === "docs" ? "Documents" : s.kind === "review" ? "Check & submit" : `${qSteps.indexOf(s) + 1}. ${s.q.label.slice(0, 50)}${answered(s.q) ? " ✓" : ""}`}</option>)}
+            </select>
+          )}
+          {step.kind !== "review" && (
+            <button type="button" className="btn-primary px-6" data-tour="survey-next" onClick={() => go(idx + 1)}>
+              {step.kind === "docs" ? (atts.length || !extractionQs.length ? "Next →" : "Skip, I'll type answers →") : isLastQ ? "Check & submit →" : step.kind === "q" && !answered(step.q) && !step.q.required ? "Skip for now →" : "Next →"}
+            </button>
+          )}
+        </nav>
+
+        {p.mode === "live" && (
+          <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/90 px-4 py-3 backdrop-blur">
+            <span className="text-xs text-stone-500" data-tour="survey-save">{saveText}</span>
+            {!ro && step.kind !== "review" && <button type="button" className="btn-secondary btn-sm" data-tour="survey-submit" onClick={() => setCur("review")}>Review &amp; submit</button>}
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  // ---------------- Whole-form view ----------------
+  const paged = !!settings.paged && visibleSections.length > 1;
+  const current = Math.min(page, Math.max(0, visibleSections.length - 1));
+  const shown = paged ? [visibleSections[current]] : visibleSections;
+  return (
+    <div className="space-y-6" lang={lang}>
+      {submitted && submitMsg && <div className="card border-emerald-200 bg-mint/60 p-4 text-emerald-900" role="status"><b>✓</b> {submitMsg}</div>}
+      {(!ro || langs.length > 0) && toolbar}
       {extractionQs.length > 0 && !ro && (
         <section className="card border-brand-100 p-4">
           <h2 className="text-3xl">Start with your documents</h2>
           <p className="mb-3 text-sm text-stone-500">Upload these and we&apos;ll read them and pre-fill the form. You can review and change every value before submitting.</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            {extractionQs.map((q) => (
-              <DropZone key={q.key} q={q} onFiles={(f) => upload(q, f)} count={attsFor(q.key).length} />
-            ))}
-          </div>
+          {uploadBoxes}
+          {readPanel && <div className="mt-4">{readPanel}</div>}
         </section>
       )}
-
-      {!!p.vendorSystems?.length && !ro && (
-        <section className="card flex flex-wrap items-center justify-between gap-3 border-sky-200 bg-sky/30 p-4">
-          <div className="text-sm">
-            <div className="font-semibold">Fill from your connected systems</div>
-            <div className="text-stone-600">Pull your figures from {p.vendorSystems.join(", ")}. Values you typed yourself are kept.</div>
-            {syncMsg && <div className={`mt-1 text-xs ${syncMsg.ok ? "text-emerald-700" : "text-red-700"}`}>{syncMsg.text}{syncMsg.problems?.map((x, i) => <div key={i} className="text-stone-500">{x}</div>)}</div>}
-          </div>
-          <button type="button" className="btn-primary" disabled={syncing} onClick={fillFromSystems}>{syncing ? "Fetching…" : "⇄ Fill from my connected systems"}</button>
+      {ro && readPanel}
+      {systemsBox}
+      {settings.showProgress && vendorQs.length > 0 && <div className="card p-3">{progress(paged ? `Page ${current + 1} of ${visibleSections.length}` : "Progress")}</div>}
+      {shown.map((s) => (
+        <section key={s.id} className="card p-4 md:p-6">
+          <h2 className="text-3xl">{s.title}</h2>
+          {s.description && <p className="mt-1 text-sm text-stone-500">{pipe(s.description, def, answers)}</p>}
+          <div className="mt-4 space-y-5">{s.questions.filter((q) => isVisible(q, answers)).map((q) => renderQuestion(q))}</div>
         </section>
+      ))}
+      {paged && (
+        <div className="flex justify-between">
+          <button className="btn-secondary" disabled={current === 0} onClick={() => { setPage(current - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Back</button>
+          {current < visibleSections.length - 1 && <button className="btn-primary" onClick={() => { setPage(current + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Next →</button>}
+        </div>
       )}
-
-      {(() => {
-        const visibleSections = def.sections.filter((sec) => sec.questions.some((q) => isVisible(q, answers)));
-        const paged = !!settings.paged && visibleSections.length > 1;
-        const current = Math.min(page, Math.max(0, visibleSections.length - 1));
-        const shown = paged ? [visibleSections[current]] : visibleSections;
-        const vendorQs = visibleSections.flatMap((sec) => sec.questions).filter((q) => isVisible(q, answers) && q.answeredBy !== "org" && q.type !== "computed");
-        const done = vendorQs.filter((q) => q.type === "file" ? attsFor(q.key).length > 0 : !isEmptyAnswer(answers[q.key])).length;
-        return (
-          <>
-            {settings.showProgress && vendorQs.length > 0 && (
-              <div className="card p-3">
-                <div className="mb-1 flex justify-between text-xs text-stone-500"><span>{paged ? `Page ${current + 1} of ${visibleSections.length}` : "Progress"}</span><span>{done} of {vendorQs.length} answered</span></div>
-                <div className="h-2 overflow-hidden rounded-full bg-stone-100"><div className="h-full rounded-full bg-brand-500 transition-all" style={{ width: `${Math.round((done / vendorQs.length) * 100)}%` }} /></div>
-              </div>
-            )}
-            {shown.map((s) => {
-              const qs = s.questions.filter((q) => isVisible(q, answers));
-              return (
-                <section key={s.id} className="card p-4 md:p-6">
-                  <h2 className="text-3xl">{s.title}</h2>
-                  {s.description && <p className="mt-1 text-sm text-stone-500">{pipe(s.description, def, answers)}</p>}
-                  <div className="mt-4 space-y-5">
-                    {qs.map((q) => (
-                      <div key={q.key} id={`q-${q.key}`}>
-                        <label className="mb-1 block text-sm font-semibold">{pipe(q.label, def, answers)}{q.required && q.answeredBy !== "org" && <span className="text-red-600"> *</span>}{q.unit && <span className="font-normal text-stone-500"> ({q.unit})</span>}</label>
-                        {q.help && <p className="mb-1.5 text-xs text-stone-500">{pipe(q.help, def, answers)}</p>}
-                        {q.answeredBy === "org" ? (
-                          <div className="rounded-xl border border-dashed border-line bg-sky/40 px-3 py-2 text-sm">
-                            {isEmptyAnswer(answers[q.key]) ? <span className="text-stone-500">Provided by {p.orgName ?? "the requesting company"}&apos;s systems</span> : <><span className="font-semibold">{displayValue(q, answers[q.key])}</span> <span className="text-xs text-stone-500">· from {p.orgName ?? "the requesting company"}&apos;s systems</span></>}
-                          </div>
-                        ) : q.type === "file" ? (
-                          <div className="space-y-2">
-                            {!ro && <input type="file" multiple={q.multiple} accept={q.accept?.map((a) => `.${a}`).join(",")} onChange={(e) => { upload(q, e.target.files); e.target.value = ""; }} className="block text-sm" />}
-                            {attsFor(q.key).map((a) => <AttachmentCard key={a.id} a={a} token={p.token} onRemove={ro ? undefined : () => removeAtt(a.id)} />)}
-                          </div>
-                        ) : (
-                          <Field q={q} value={answers[q.key]} other={answers[`${q.key}__other`]} onOther={(v) => setAnswer(`${q.key}__other`, v)} onChange={(v) => setAnswer(q.key, v)} readOnly={ro} answers={answers} seed={p.seed ?? p.token ?? "preview"} />
-                        )}
-                        {meta[q.key]?.source === "ai" && (
-                          <p className="mt-1 text-xs text-brand-700">✦ Pre-filled from {meta[q.key].filename ?? "your document"}{meta[q.key].confidence !== undefined && ` · ${Math.round((meta[q.key].confidence ?? 0) * 100)}% confidence`}{meta[q.key].evidence && <span className="text-stone-500"> · “{meta[q.key].evidence}”</span>}</p>
-                        )}
-                        {meta[q.key]?.source === "connector" && q.answeredBy !== "org" && !isEmptyAnswer(answers[q.key]) && (
-                          <p className="mt-1 text-xs text-sky-800">⇄ Filled from {meta[q.key].owner === "vendor" ? (meta[q.key].connectorName ?? meta[q.key].connector?.split(" · ")[0] ?? "your connected systems") : `${p.orgName ?? "the requesting company"}'s systems`}{!ro && " · you can edit this"}{meta[q.key].owner === "vendor" && meta[q.key].evidence && <span className="text-stone-500"> · {meta[q.key].evidence}</span>}</p>
-                        )}
-                        {errors[q.key] && <p className="mt-1 text-xs text-red-700">{errors[q.key]}</p>}
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              );
-            })}
-            {paged && (
-              <div className="flex justify-between">
-                <button className="btn-secondary" disabled={current === 0} onClick={() => { setPage(current - 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>← Back</button>
-                {current < visibleSections.length - 1 && <button className="btn-primary" onClick={() => { setPage(current + 1); window.scrollTo({ top: 0, behavior: "smooth" }); }}>Next →</button>}
-              </div>
-            )}
-          </>
-        );
-      })()}
-
       {p.mode === "live" && (
         <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center justify-between gap-3 border-t border-line bg-paper/90 px-4 py-3 backdrop-blur">
-          <span className="text-xs text-stone-500">{busy ? "Reading your documents…" : saveState === "saving" ? "Saving…" : saveState === "saved" ? "All changes saved" : saveState === "error" ? "Couldn't save — check your connection" : "Changes save automatically"}</span>
+          <span className="text-xs text-stone-500" data-tour="survey-save">{saveText}</span>
           <div className="flex items-center gap-3">
-            {submitMsg && <span className={`text-sm ${submitted ? "text-emerald-700" : "text-red-700"}`}>{submitMsg}</span>}
-            {!ro && p.canSubmit !== false && <button className="btn-primary" onClick={submit} disabled={busy}>Submit</button>}
+            {submitMsg && !submitted && <span className="text-sm text-red-700">{submitMsg}</span>}
+            {!ro && p.canSubmit !== false && <button className="btn-primary" data-tour="survey-submit" onClick={submit} disabled={busy}>Submit</button>}
             {!ro && p.canSubmit === false && <span className="text-xs text-stone-500">A vendor admin submits this survey.</span>}
           </div>
         </div>
@@ -289,20 +474,85 @@ export function SurveyForm(p: {
   );
 }
 
-function DropZone({ q, onFiles, count }: { q: Question; onFiles: (f: FileList | null) => void; count: number }) {
+function DropZone({ q, onFiles, count, error }: { q: Question; onFiles: (f: FileList | null) => void; count: number; error?: string }) {
   const [over, setOver] = useState(false);
   return (
     <label onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)} onDrop={(e) => { e.preventDefault(); setOver(false); onFiles(e.dataTransfer.files); }}
-      className={`flex cursor-pointer flex-col rounded-xl border-2 border-dashed p-4 text-sm transition ${over ? "border-brand-500 bg-brand-50" : "border-stone-300 hover:border-brand-500"}`}>
-      <span className="font-medium">{q.extraction?.documentType || q.label}</span>
-      <span className="text-xs text-stone-500">{q.accept?.join(", ").toUpperCase() || "Any file"} · drop here or click{count ? ` · ${count} uploaded` : ""}</span>
+      className={`flex cursor-pointer flex-col items-center gap-1 rounded-2xl border-2 border-dashed p-5 text-center text-sm transition ${over ? "border-brand-500 bg-brand-50" : count ? "border-emerald-300 bg-mint/30" : "border-stone-300 bg-white hover:border-brand-500"}`}>
+      <span aria-hidden className="text-2xl">{count ? "✓" : "⇪"}</span>
+      <span className="font-semibold">{q.extraction?.documentType || q.label}</span>
+      <span className="text-xs text-stone-500">{count ? `${count} uploaded · add another` : "Drop a file here, or click to choose"}</span>
+      <span className="text-[11px] text-stone-400">{q.accept?.join(", ").toUpperCase() || "Any file"}</span>
+      {error && <span className="text-xs text-red-700">{error}</span>}
       <input type="file" className="hidden" multiple={q.multiple} accept={q.accept?.map((a) => `.${a}`).join(",")} onChange={(e) => { onFiles(e.target.files); e.target.value = ""; }} />
     </label>
   );
 }
 
-export function AttachmentCard({ a, token, onRemove, href }: { a: AttachmentView; token?: string; onRemove?: () => void; href?: string }) {
+const prettyKey = (k: string) => k.replace(/[_-]+/g, " ").replace(/\b\w/, (c) => c.toUpperCase());
+function fmtVal(v: unknown, unit?: string | null): ReactNode {
+  if (v === null || v === undefined || v === "") return <span className="font-normal text-stone-400">not found</span>;
+  const s = typeof v === "boolean" ? (v ? "Yes" : "No") : typeof v === "number" ? v.toLocaleString() : String(v);
+  return unit ? `${s} ${unit}` : s;
+}
+
+/** "What we read from your documents": every value pulled from every file, as plain label → value rows. */
+export function ExtractedPanel({ atts, labels, targets, token, onRemove }: { atts: AttachmentView[]; labels: Record<string, string>; targets: Record<string, string>; token?: string; onRemove?: (id: string) => void }) {
+  return (
+    <section className="rounded-2xl border border-brand-100 bg-white/70 p-4" data-tour="survey-extracted" data-testid="extracted-panel">
+      <h3 className="font-hand text-2xl text-brand-700">What we read from your documents</h3>
+      <div className="mt-2 space-y-4">
+        {atts.map((a) => {
+          const fields = Object.entries(a.extraction?.fields ?? {});
+          const disc = a.extraction?.discovered ?? [];
+          const issues = (a.checks ?? []).filter((c) => c.level !== "pass");
+          const reading = a.status === "UPLOADED" || a.status === "PROCESSING";
+          return (
+            <div key={a.id} className="rounded-xl border border-line bg-white p-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div className="min-w-0 truncate font-semibold">📄 {token ? <a className="hover:underline" target="_blank" href={`/api/s/${token}/file/${a.id}`}>{a.filename}</a> : a.filename}{a.documentType && <span className="font-normal text-stone-500"> · {a.documentType}</span>}</div>
+                <div className="flex items-center gap-2">
+                  <span className={`badge ${a.status === "FAILED" ? "bg-red-100 text-red-800" : reading ? "bg-sky-100 text-sky-800" : "bg-emerald-100 text-emerald-800"}`}>{reading ? "reading…" : a.status === "FAILED" ? "couldn't read" : "read"}</span>
+                  {onRemove && <button className="text-stone-400 hover:text-red-600" aria-label={`Remove ${a.filename}`} onClick={() => onRemove(a.id)}>×</button>}
+                </div>
+              </div>
+              {a.error && <p className="mt-1 text-xs text-red-700">{a.error}</p>}
+              {a.summary && <p className="mt-1 text-xs text-stone-600">{a.summary}</p>}
+              {(fields.length > 0 || disc.length > 0) && (
+                <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] gap-x-3 text-sm">
+                  {fields.map(([k, f]) => (
+                    <div key={k} className="contents">
+                      <dt className="border-t border-line/60 py-1.5 text-stone-600">{labels[k] ?? prettyKey(k)}</dt>
+                      <dd className="border-t border-line/60 py-1.5 font-semibold">
+                        {fmtVal(f.value, f.unit)}
+                        <div className="text-[11px] font-normal text-stone-500">
+                          {f.value !== null && targets[k] && <>→ filled “{targets[k]}” · </>}
+                          <span className={f.confidence < 0.7 ? "text-amber-700" : ""}>{Math.round(f.confidence * 100)}% sure</span>
+                        </div>
+                      </dd>
+                    </div>
+                  ))}
+                  {disc.length > 0 && <div className="col-span-2 mt-2 text-xs font-bold uppercase tracking-wide text-stone-500">Also on this document</div>}
+                  {disc.map((d, i) => (
+                    <div key={`d${i}`} className="contents">
+                      <dt className="border-t border-line/60 py-1.5 text-stone-600">{d.label}</dt>
+                      <dd className="border-t border-line/60 py-1.5 font-semibold" title={d.evidence ?? undefined}>{fmtVal(d.value, d.unit)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              {issues.length > 0 && <ul className="mt-2 space-y-1">{issues.map((c, i) => <li key={i} className={`rounded px-2 py-1 text-xs ${c.level === "fail" ? "bg-red-50 text-red-800" : "bg-amber-50 text-amber-800"}`}>{c.message}</li>)}</ul>}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+export function AttachmentCard({ a, token, onRemove, href, labels = {}, hideDiscovered }: { a: AttachmentView; token?: string; onRemove?: () => void; href?: string; labels?: Record<string, string>; hideDiscovered?: boolean }) {
   const fields = a.extraction?.fields ? Object.entries(a.extraction.fields) : [];
+  const disc = hideDiscovered ? [] : a.extraction?.discovered ?? [];
   const issues = (a.checks ?? []).filter((c) => c.level !== "pass");
   const link = href ?? (token ? `/api/s/${token}/file/${a.id}` : undefined);
   return (
@@ -318,12 +568,16 @@ export function AttachmentCard({ a, token, onRemove, href }: { a: AttachmentView
       </div>
       {a.error && <p className="mt-1 text-xs text-red-700">{a.error}</p>}
       {a.summary && <p className="mt-1.5 text-xs text-stone-600">{a.summary}</p>}
-      {fields.length > 0 && (
+      {(fields.length > 0 || disc.length > 0) && (
         <div className="mt-2 overflow-x-auto"><table className="w-full text-xs">
-          <tbody>{fields.map(([k, f]) => (
-            <tr key={k} className="border-t border-line/60"><td className="py-1 pr-2 text-stone-500">{k}</td><td className="py-1 pr-2 font-medium">{f.value === null ? <span className="text-stone-400">not found</span> : String(f.value)}</td>
-              <td className={`py-1 text-right tabular-nums ${f.confidence < 0.7 ? "text-amber-700" : "text-stone-500"}`}>{Math.round(f.confidence * 100)}%</td></tr>
-          ))}</tbody>
+          <tbody>
+            {fields.map(([k, f]) => (
+              <tr key={k} className="border-t border-line/60"><td className="py-1 pr-2 text-stone-500">{labels[k] ?? prettyKey(k)}</td><td className="py-1 pr-2 font-medium">{fmtVal(f.value, f.unit)}</td>
+                <td className={`py-1 text-right tabular-nums ${f.confidence < 0.7 ? "text-amber-700" : "text-stone-500"}`}>{Math.round(f.confidence * 100)}%</td></tr>
+            ))}
+            {disc.length > 0 && <tr><td colSpan={3} className="pt-2 text-[11px] font-bold uppercase tracking-wide text-stone-500">Also on this document</td></tr>}
+            {disc.map((d, i) => <tr key={`d${i}`} className="border-t border-line/60"><td className="py-1 pr-2 text-stone-500">{d.label}</td><td colSpan={2} className="py-1 font-medium">{fmtVal(d.value, d.unit)}</td></tr>)}
+          </tbody>
         </table></div>
       )}
       {issues.length > 0 && (

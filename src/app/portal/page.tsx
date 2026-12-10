@@ -10,6 +10,9 @@ import { sendEmail, templates } from "@/lib/email";
 import { audit } from "@/lib/audit";
 import { brandStyle, parseBranding } from "@/lib/brand";
 import { BrandLogo } from "@/components/brand";
+import { GuideProvider, Hint } from "@/components/guide";
+import { PortalUserMenu } from "@/components/portal-shell";
+import { parsePreferences } from "@/lib/preferences";
 
 async function inviteColleague(form: FormData) {
   "use server";
@@ -39,28 +42,33 @@ export default async function Portal() {
     manageSystems ? db.connector.findMany({ where: { orgId: u.orgId, vendorId: u.vendorId }, select: { name: true, status: true } }) : Promise.resolve([]),
   ]);
   const branding = parseBranding(u.org.branding);
+  const prefs = parsePreferences(u.preferences);
   const open = subs.filter((s) => ["PENDING", "IN_PROGRESS", "CHANGES_REQUESTED"].includes(s.status));
   return (
+    <GuideProvider audience="vendor" signedIn hints={prefs.hints} toursDone={prefs.toursDone}>
     <div className="min-h-screen" style={brandStyle(branding)}>
       <header className="border-b border-line bg-white/60 backdrop-blur">
         <div className="mx-auto flex max-w-4xl items-center justify-between px-4 py-4">
           <div className="flex items-center gap-4"><BrandLogo branding={branding} orgName={u.org.name} /><div><div className="text-xs font-semibold uppercase tracking-wide text-stone-500">{u.org.name} supplier portal</div><div className="font-hand text-3xl font-bold">{u.vendor?.name}</div></div></div>
-          <div className="text-right text-sm"><div>{u.name} · {ROLE_LABELS[u.role as Role]}</div><form action="/api/auth/logout" method="post"><button className="text-xs text-stone-500 underline">Sign out</button></form></div>
+          <PortalUserMenu u={u} />
         </div>
       </header>
       <main className="mx-auto max-w-4xl space-y-6 px-4 py-8">
-        <section className="card">
+        {open.length > 0 && can(u.role, "vendor.fill") && (
+          <Hint id="portal-start">You have <b>{open.length}</b> survey{open.length === 1 ? "" : "s"} to fill in. Press <b>{open[0].status === "PENDING" ? "Start" : "Continue"}</b> next to one. Tip: upload your documents first — we fill in most answers from them.</Hint>
+        )}
+        <section className="card" data-tour="portal-todo">
           <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">To do ({open.length})</h2>
           <ul className="divide-y divide-line/60">{open.map((s) => (
             <li key={s.id} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
               <div><div className="font-medium">{s.campaign.name}</div><div className="text-xs text-stone-500">Period {s.periodKey} · due {fmtDate(s.dueDate)}</div></div>
-              <div className="flex items-center gap-2"><StatusBadge status={s.status} />{can(u.role, "vendor.fill") && <Link href={`/s/${s.accessToken}`} className="btn-primary btn-sm">Open</Link>}</div>
+              <div className="flex items-center gap-2"><StatusBadge status={s.status} />{can(u.role, "vendor.fill") && <Link href={`/s/${s.accessToken}`} data-tour={s === open[0] ? "portal-open" : undefined} className="btn-primary">{s.status === "PENDING" ? "Start →" : "Continue →"}</Link>}</div>
             </li>))}
             {!open.length && <li className="px-4 py-6 text-sm text-stone-500">You&apos;re all caught up.</li>}
           </ul>
         </section>
         {manageSystems && (
-          <section className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+          <section data-tour="portal-systems" className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3">
             <div>
               <h2 className="font-hand text-2xl">Connected systems</h2>
               <p className="text-sm text-stone-500">{systems.length ? `${systems.filter((x) => x.status === "ACTIVE").length} active: ${systems.map((x) => x.name).join(", ")} — fill your answers from them in one click.` : "Connect your ERP or other systems to fill your answers in one click."}</p>
@@ -68,14 +76,14 @@ export default async function Portal() {
             <Link href="/portal/connectors" className="btn-secondary btn-sm">Manage connected systems</Link>
           </section>
         )}
-        <section className="card">
+        <section className="card" data-tour="portal-history">
           <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">History</h2>
           <table className="table"><thead><tr><th>Survey</th><th>Period</th><th>Status</th><th>Rating</th></tr></thead>
             <tbody>{subs.filter((s) => !open.includes(s)).map((s) => (
               <tr key={s.id}><td><Link className="hover:underline" href={`/s/${s.accessToken}`}>{s.campaign.name}</Link></td><td>{s.periodKey}</td><td><StatusBadge status={s.status} /></td><td>{s.score ? <GradeBadge grade={s.score.grade} score={s.score.total} /> : "—"}</td></tr>))}
             </tbody></table>
         </section>
-        <section className="card">
+        <section className="card" data-tour="portal-team">
           <h2 className="border-b border-line/60 px-4 py-3 font-hand text-2xl">Your team</h2>
           <ul className="divide-y divide-line/60 text-sm">{team.map((t) => <li key={t.id} className="flex justify-between px-4 py-2"><span>{t.name} <span className="text-stone-500">{t.email}</span></span><span>{ROLE_LABELS[t.role as Role]}</span></li>)}</ul>
           {can(u.role, "vendor.users.manage") && (
@@ -89,5 +97,6 @@ export default async function Portal() {
         </section>
       </main>
     </div>
+    </GuideProvider>
   );
 }

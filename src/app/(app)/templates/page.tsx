@@ -17,7 +17,7 @@ export default async function TemplatesPage() {
     <>
       <PageHeader title="Survey templates" subtitle="Dynamic forms with any input type, conditional questions, formulas and AI document extraction. Published versions are frozen so history stays comparable." />
       {manage && (
-        <div className="mb-6 grid gap-4 lg:grid-cols-2">
+        <div data-tour="templates-new" className="mb-6 grid gap-4 lg:grid-cols-2">
           <GenerateForm />
           <form action={createTemplate} className="card space-y-3 p-4">
             <div className="font-hand text-2xl">New template</div>
@@ -35,7 +35,7 @@ export default async function TemplatesPage() {
           <ImportForm />
         </div>
       )}
-      <div className="grid gap-3 md:grid-cols-2">
+      <div data-tour="templates-list" className="grid gap-3 md:grid-cols-2">
         {templates.map((t) => {
           const latest = t.versions[0];
           const pub = t.versions.find((v) => v.published);
